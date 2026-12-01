@@ -1,40 +1,47 @@
 # Clip Paint — Rust engine branch
 
-This branch develops an original 2D drawing and animation engine in Rust. It is not a copy of another application. The interface and product experience will be designed independently; this crate contains reusable engine logic, not a finished application.
+This branch develops an original 2D drawing and animation engine in Rust. It is not a copy of another application. The interface and product experience will be designed independently; this crate contains modular engine code, not a finished app.
 
-The Android/Kotlin/C++ project on main remains untouched.
+The Android/Kotlin/C++ project on \`main\` remains untouched.
 
-## Engine modules in this branch
+## Separate engine modules
 
 | Module | Responsibility |
 |---|---|
-| raster | RGBA raster storage, alpha compositing, blend modes and soft stamps |
-| brush | Brush presets, spacing, hardness, flow, opacity, pressure and stroke interpolation |
-| drawing | Brush, eraser, line, rectangle, ellipse and tolerance-based flood fill |
-| selection | Rectangle, ellipse and lasso masks, boolean operations, extraction and alpha masking |
+| raster | RGBA storage, alpha compositing and CPU reference raster |
+| brush | Brush presets, spacing, hardness, flow, opacity, pressure, tilt, square/round tips, stabilization |
+| drawing | Brush, eraser, line, rectangle, ellipse and tolerance flood-fill |
+| vector | Editable path commands, cubic Bézier flattening, vector stroke/fill rasterization |
+| effects | Grayscale, invert, brightness, contrast, saturation and CPU box blur |
+| selection | Rectangle, ellipse and lasso masks, add/subtract/intersect, extraction and alpha masking |
 | layers | Layer metadata, visibility, locks, opacity, blend modes and compositing |
-| animation | Animation documents, frames, cels, frame timing, layer changes and onion skin |
-| keyframe | Typed keyframes, sorted tracks, interpolation and easing curves |
-| timeline | Tracks, clips, overlap validation, trimming, moving, snapping and playhead |
-| camera | Pan, anchored zoom, rotation and world/screen coordinate conversion |
-| transform | Non-destructive transforms plus nearest/bilinear pixel resampling |
+| animation | Document, frames/cels, timing, layer edits and onion-skin compositing |
+| keyframe | Typed tracks, sorted keys, interpolation, easing and cubic Bézier easing |
+| timeline | Tracks/clips, overlap validation, trim/move, snapping and playhead |
+| playback | Time-based once/loop/ping-pong playback for variable frame durations |
+| camera | Pan, anchored zoom, rotation and screen/world coordinate mapping |
+| transform | Transform sessions, pivot, move/rotate/scale and nearest/bilinear raster resampling |
 | rigging | Bone hierarchy, rest/pose matrices and weighted point deformation |
-| performing | Live transform capture and baking into position/rotation/scale tracks |
-| history | Bounded snapshot undo/redo |
-| import | In-memory PNG/JPEG/GIF/WebP decoding and RGBA/frame-sequence import |
+| performing | Transform recording and baking position/rotation/scale into keyframe tracks |
+| audio | Audio clip timing/source mapping and waveform peak cache (no audio device/decoder yet) |
+| history | Undo/redo snapshot stack |
+| import | PNG/JPEG/GIF/WebP decode and project/frame import |
 | export | PNG, animated GIF, RGBA and sprite-sheet output |
-| project | Versioned .cliprust binary project serialization and validation |
+| project | Versioned .cliprust project serialization and validation |
 
 ## Build and test
 
-From the rust directory:
+From the repository root:
 
+    cd rust
     cargo test --workspace
 
-GitHub Actions runs this command on changes under rust/.
+A GitHub Actions workflow is configured to run this command on Rust source changes.
 
-## Important engineering boundary
+## Honest scope
 
-This is a substantial first engine layer, not yet the complete Clip Paint product. The core currently uses a CPU raster reference implementation. It does not yet include Android screens, stylus event/JNI integration, GPU tile rendering, advanced selection feathering, smudge/blur/liquify brushes, vector paths, audio playback, MP4 encoding, autosave scheduling, or device-level performance profiling. PNG and GIF export are implemented in the Rust crate; video export needs a platform codec adapter.
+This is a broad engine foundation, not the complete Clip Paint product and not yet verified as compiling on a real Android device. The current raster path is CPU-based and serves as a correctness baseline.
 
-The correct next step is to compile and run the CI tests, fix any compiler/test failures, then integrate the core with Android input and rendering. Rust is not automatically faster than the existing native C++ code: both need profiling on representative canvases and devices.
+Still required: compile/test and fix any failures; Android UI and stylus event integration; JNI/NDK bridge; GPU/tile renderer; production brush dynamics (smudge, wet paint, texture and brush import); masks/feathering and selection editing; actual audio playback/recording; MP4/WebM export through platform codecs; autosave/recovery; color management; memory/performance profiling; and end-to-end device tests.
+
+Rust does not guarantee speed over the existing native C++ core. Benchmark representative strokes, large canvases, layer compositing and playback before deciding which modules should use Rust, C++ or GPU shaders.
