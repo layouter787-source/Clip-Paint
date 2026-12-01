@@ -2,7 +2,7 @@
 use crate::animation::AnimationDocument;
 use crate::raster::Raster;
 use crate::types::{BlendMode,Rgba8};
-use image::{AnimationEncoder,Delay,Frame as ImageFrame,ImageFormat,RgbaImage};
+use image::{Delay,Frame as ImageFrame,ImageFormat,RgbaImage};
 use std::io::Cursor;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
@@ -28,7 +28,7 @@ impl ExportEngine {
         }
         let mut output=Vec::new();
         {
-            let encoder=image::codecs::gif::GifEncoder::new(&mut output);
+            let mut encoder=image::codecs::gif::GifEncoder::new(&mut output);
             encoder.encode_frames(frames.into_iter()).map_err(|e|format!("GIF encode failed: {e}"))?;
         }
         Ok(output)
