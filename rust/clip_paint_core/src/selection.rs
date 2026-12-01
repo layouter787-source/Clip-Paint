@@ -1,5 +1,4 @@
 //! Pixel selection masks and boolean selection operations.
-
 use crate::raster::Raster;
 use crate::types::{Rect,Rgba8,Vec2};
 
@@ -42,8 +41,8 @@ impl SelectionMask {
             *a=match operation {
                 SelectionOperation::Replace=>*b,
                 SelectionOperation::Add=> (*a).max(*b),
-                SelectionOperation::Subtract=>((*a as u16*(255-*b as u16))/255) as u8,
-                SelectionOperation::Intersect=>((*a as u16**b as u16)/255) as u8
+                SelectionOperation::Subtract=>(*a as u16*(255-*b as u16)/255) as u8,
+                SelectionOperation::Intersect=>(*a as u16 * *b as u16 /255) as u8
             };
         }
         Ok(())
@@ -52,7 +51,7 @@ impl SelectionMask {
     pub fn apply_to_raster(&self,raster:&mut Raster)->Result<(),&'static str> {
         if self.width!=raster.width || self.height!=raster.height {return Err("selection and raster dimensions must match");}
         for (pixel,mask) in raster.pixels.iter_mut().zip(self.values.iter()) {
-            pixel.3=((pixel.3 as u16**mask as u16)/255) as u8;
+            pixel.3=(pixel.3 as u16 * *mask as u16 /255) as u8;
         }
         Ok(())
     }
@@ -61,12 +60,11 @@ impl SelectionMask {
         let mut out=Raster::new(self.width,self.height,Rgba8::TRANSPARENT)?;
         for (i,pixel) in raster.pixels.iter().enumerate() {
             let mask=self.values[i];
-            out.pixels[i]=Rgba8(pixel.0,pixel.1,pixel.2,((pixel.3 as u16*mask as u16)/255) as u8);
+            out.pixels[i]=Rgba8(pixel.0,pixel.1,pixel.2,(pixel.3 as u16*mask as u16/255) as u8);
         }
         Ok(out)
     }
 }
-
 pub struct SelectionEngine;
 impl SelectionEngine {
     pub fn rectangle(width:u32,height:u32,rect:Rect)->Result<SelectionMask,&'static str> {
@@ -86,8 +84,7 @@ impl SelectionEngine {
         let x1=(center.x+radii.x).ceil().max(0.0).min(width as f32) as u32;
         let y1=(center.y+radii.y).ceil().max(0.0).min(height as f32) as u32;
         for y in y0..y1 {for x in x0..x1 {
-            let dx=(x as f32+0.5-center.x)/radii.x;
-            let dy=(y as f32+0.5-center.y)/radii.y;
+            let dx=(x as f32+0.5-center.x)/radii.x; let dy=(y as f32+0.5-center.y)/radii.y;
             if dx*dx+dy*dy<=1.0 {mask.set(x,y,255);}
         }}
         Ok(mask)
