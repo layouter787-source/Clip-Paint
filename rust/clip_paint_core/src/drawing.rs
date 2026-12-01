@@ -33,7 +33,7 @@ impl DrawingEngine {
             let angle=std::f32::consts::TAU*i as f32/count as f32;
             StrokePoint{position:Vec2::new(center.x+radii.x*angle.cos(),center.y+radii.y*angle.sin()),pressure:1.0,tilt:Vec2::ZERO,time_ms:i as u64}
         }).collect::<Vec<_>>();
-        BrushEngine::paint_stroke(target,&points,&settings,color,BlendMode::Normal)
+        BrushEngine::paint_stroke(target,&points,settings,color,BlendMode::Normal)
     }
     /// Contiguous flood fill using maximum per-channel color distance as its tolerance.
     pub fn flood_fill(target:&mut Raster,x:u32,y:u32,replacement:Rgba8,tolerance:u8)->Result<usize,&'static str> {
