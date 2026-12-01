@@ -12,7 +12,7 @@ pub struct VertexWeights { pub influences:Vec<(BoneId,f32)> }
 impl VertexWeights {
     pub fn normalized(mut influences:Vec<(BoneId,f32)>)->Result<Self,&'static str> {
         influences.retain(|(_,w)|w.is_finite() && *w>0.0);
-        let sum: f32=influences.iter().map(|(_,w)|*w).sum();
+        let sum:f32=influences.iter().map(|(_,w)|*w).sum();
         if sum<=0.0 { return Err("vertex needs at least one positive bone weight"); }
         for (_,w) in &mut influences { *w/=sum; }
         Ok(Self{influences})
@@ -62,7 +62,7 @@ impl Skeleton {
             let p=*posed.get(id).ok_or("weight references a missing bone")?;
             let inverse=r.inverse().ok_or("bone rest transform is singular")?;
             let deformed=p.compose(inverse).transform_point(point);
-            result=result+deformed**weight; total+=*weight;
+            result=result+deformed * *weight; total+=*weight;
         }
         if total<=0.0 { return Err("vertex has no usable influences"); }
         Ok(result/total)
