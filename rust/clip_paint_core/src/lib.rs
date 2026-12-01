@@ -14,6 +14,7 @@ pub mod performing;
 pub mod project;
 pub mod raster;
 pub mod rigging;
+pub mod selection;
 pub mod timeline;
 pub mod transform;
 pub mod types;
@@ -31,8 +32,9 @@ pub use performing::{BakedTransformTracks,PerformanceRecorder,PerformanceTake,Pe
 pub use project::ProjectCodec;
 pub use raster::Raster;
 pub use rigging::{Bone,Skeleton,VertexWeights};
+pub use selection::{SelectionEngine,SelectionMask,SelectionOperation};
 pub use timeline::{Timeline,TimelineClip,TimelineEngine,TimelineTrack,TimelineTrackKind};
-pub use transform::{TransformEngine,TransformHandle,TransformSession};
+pub use transform::{TransformEngine,TransformFilter,TransformHandle,TransformSession};
 pub use types::{Affine2,BlendMode,BoneId,FrameId,KeyframeId,LayerId,ObjectId,Rect,Rgba8,TrackId,Transform2D,Vec2};
 
 #[cfg(test)]
