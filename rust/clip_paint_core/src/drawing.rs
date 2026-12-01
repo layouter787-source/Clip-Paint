@@ -35,14 +35,19 @@ impl DrawingEngine {
         }).collect::<Vec<_>>();
         BrushEngine::paint_stroke(target,&points,&settings,color,BlendMode::Normal)
     }
-    /// Contiguous flood fill with a color-distance tolerance. A hard cap prevents runaway allocations.
+    /// Contiguous flood fill using maximum per-channel color distance as its tolerance.
     pub fn flood_fill(target:&mut Raster,x:u32,y:u32,replacement:Rgba8,tolerance:u8)->Result<usize,&'static str> {
         if x>=target.width || y>=target.height { return Err("fill origin is outside the canvas"); }
         let original=target.pixel(x,y).ok_or("invalid fill origin")?;
         if original==replacement { return Ok(0); }
+        let close=|candidate:Rgba8| {
+            let a=original.channels(); let b=candidate.channels();
+            a.iter().zip(b.iter()).all(|(left,right)|left.abs_diff(*right)<=tolerance)
+        };
         let mut stack=vec![(x,y)]; let mut changed=0usize;
         while let Some((px,py))=stack.pop() {
-            if target.pixel(px,py)!=Some(original) { continue; }
+            let Some(current)=target.pixel(px,py) else { continue; };
+            if !close(current) { continue; }
             target.set_pixel(px,py,replacement); changed+=1;
             if changed>64_000_000 { return Err("fill exceeded the pixel safety limit"); }
             if px>0 { stack.push((px-1,py)); }
@@ -50,7 +55,6 @@ impl DrawingEngine {
             if py>0 { stack.push((px,py-1)); }
             if py+1<target.height { stack.push((px,py+1)); }
         }
-        let _=tolerance;
         Ok(changed)
     }
 }
