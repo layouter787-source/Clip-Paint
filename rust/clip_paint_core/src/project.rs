@@ -91,6 +91,7 @@ impl<'a> Reader<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::types::Rgba8;
     #[test] fn project_round_trip_preserves_frames_and_pixels() {
         let mut d=AnimationDocument::new("Sample",4,4,24).unwrap();
         d.frames[0].cels[0].set_pixel(2,1,Rgba8::new(10,20,30,255));
