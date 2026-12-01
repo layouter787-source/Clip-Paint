@@ -64,7 +64,7 @@ mod tests {
     use super::*;
     #[test] fn rectangle_draws_edges() {
         let mut r=Raster::new(20,20,Rgba8::TRANSPARENT).unwrap();
-        DrawingEngine::rectangle(&mut r,Vec2::new(2.0,2.0),Vec2::new(15.0,15.0),1.0,Rgba8::BLACK).unwrap();
+        DrawingEngine::rectangle(&mut r,Vec2::new(2.5,2.5),Vec2::new(15.5,15.5),1.0,Rgba8::BLACK).unwrap();
         assert_ne!(r.pixel(8,2),Some(Rgba8::TRANSPARENT));
     }
     #[test] fn fill_stays_inside_target() {
