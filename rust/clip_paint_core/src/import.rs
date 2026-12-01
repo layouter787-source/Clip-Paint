@@ -2,7 +2,6 @@
 
 use crate::animation::AnimationDocument;
 use crate::raster::Raster;
-use crate::types::Rgba8;
 
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub struct ImportedImage { pub raster:Raster,pub detected_format:String }
