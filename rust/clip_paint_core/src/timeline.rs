@@ -36,18 +36,21 @@ impl Timeline {
         let clip=track.clips.iter().find(|c|c.id==clip_id).cloned().ok_or("clip not found")?;
         let end=new_start_ms.saturating_add(clip.duration_ms);
         if track.clips.iter().any(|c|c.id!=clip_id && new_start_ms<c.end_ms() && end>c.start_ms) { return Err("move would overlap another clip"); }
-        let moved=track.clips.iter_mut().find(|c|c.id==clip_id).unwrap();
-        moved.start_ms=new_start_ms; track.clips.sort_by_key(|c|c.start_ms);
-        self.duration_ms=self.tracks.iter().flat_map(|t|t.clips.iter()).map(|c|c.end_ms()).max().unwrap_or(0); Ok(())
+        let moved=track.clips.iter_mut().find(|c|c.id==clip_id).ok_or("clip not found")?;
+        moved.start_ms=new_start_ms;
+        track.clips.sort_by_key(|c|c.start_ms);
+        self.duration_ms=self.tracks.iter().flat_map(|t|t.clips.iter()).map(|c|c.end_ms()).max().unwrap_or(0);
+        Ok(())
     }
     pub fn trim_clip(&mut self,track_id:TrackId,clip_id:u64,new_duration_ms:u64)->Result<(),&'static str> {
         if new_duration_ms==0 { return Err("clip duration must be positive"); }
         let track=self.tracks.iter_mut().find(|t|t.id==track_id).ok_or("track not found")?;
-        let clip=track.clips.iter_mut().find(|c|c.id==clip_id).ok_or("clip not found")?;
-        let start=clip.start_ms; let end=start.saturating_add(new_duration_ms);
+        let start=track.clips.iter().find(|c|c.id==clip_id).ok_or("clip not found")?.start_ms;
+        let end=start.saturating_add(new_duration_ms);
         if track.clips.iter().any(|c|c.id!=clip_id && start<c.end_ms() && end>c.start_ms) { return Err("trim would overlap another clip"); }
-        clip.duration_ms=new_duration_ms;
-        self.duration_ms=self.tracks.iter().flat_map(|t|t.clips.iter()).map(|c|c.end_ms()).max().unwrap_or(0); Ok(())
+        track.clips.iter_mut().find(|c|c.id==clip_id).ok_or("clip not found")?.duration_ms=new_duration_ms;
+        self.duration_ms=self.tracks.iter().flat_map(|t|t.clips.iter()).map(|c|c.end_ms()).max().unwrap_or(0);
+        Ok(())
     }
     pub fn seek(&mut self,time_ms:u64) { self.playhead_ms=time_ms.min(self.duration_ms); }
     pub fn snap_time(time_ms:u64,grid_ms:u64)->u64 {
