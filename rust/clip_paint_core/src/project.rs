@@ -2,7 +2,7 @@
 use crate::animation::{reserve_frame_id,AnimationDocument,Frame};
 use crate::layers::{reserve_layer_id,Layer};
 use crate::raster::Raster;
-use crate::types::{BlendMode,Rgba8};
+use crate::types::BlendMode;
 
 const MAGIC:&[u8;9]=b"CLIPRUST1";
 const MAX_LAYERS:usize=4096;
