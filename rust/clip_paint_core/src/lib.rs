@@ -21,7 +21,7 @@ pub mod transform;
 pub mod types;
 
 pub use animation::{AnimationDocument,Frame};
-pub use brush::{BrushEngine,BrushPreset,BrushSettings,StrokePoint};
+pub use brush::{BrushEngine,BrushPreset,BrushSettings,BrushTip,StrokePoint};
 pub use camera::{CameraEngine,CameraState};
 pub use drawing::{DrawTool,DrawingEngine};
 pub use export::{ExportEngine,SpriteSheetOptions};
