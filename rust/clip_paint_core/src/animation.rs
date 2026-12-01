@@ -1,26 +1,19 @@
 //! Animation document, frame/cel operations and onion-skin rendering.
-
 use crate::layers::{new_layer_id,Layer,LayerEngine};
 use crate::raster::Raster;
 use crate::types::{FrameId,Rgba8};
-
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64,Ordering};
 static NEXT_FRAME_ID:AtomicU64=AtomicU64::new(1);
 fn new_frame_id()->FrameId { NEXT_FRAME_ID.fetch_add(1,Ordering::Relaxed) }
+pub(crate) fn reserve_frame_id(id:FrameId) { NEXT_FRAME_ID.fetch_max(id.saturating_add(1),Ordering::Relaxed); }
 
 #[derive(Clone,Debug,PartialEq,Eq)]
-pub struct Frame { pub id:FrameId, pub duration_ms:u32, pub cels:Vec<Raster> }
-
+pub struct Frame { pub id:FrameId,pub duration_ms:u32,pub cels:Vec<Raster> }
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub struct AnimationDocument {
-    pub name:String,
-    pub width:u32,
-    pub height:u32,
-    pub fps:u16,
-    pub layers:Vec<Layer>,
-    pub frames:Vec<Frame>,
-    pub active_frame:usize,
-    pub active_layer:usize
+    pub name:String,pub width:u32,pub height:u32,pub fps:u16,pub layers:Vec<Layer>,pub frames:Vec<Frame>,
+    pub active_frame:usize,pub active_layer:usize
 }
 impl AnimationDocument {
     pub fn new(name:impl Into<String>,width:u32,height:u32,fps:u16)->Result<Self,&'static str> {
@@ -35,8 +28,12 @@ impl AnimationDocument {
         if self.fps==0 || self.fps>120 { return Err("invalid FPS"); }
         if self.layers.is_empty() || self.frames.is_empty() { return Err("document must contain at least one layer and frame"); }
         if self.active_frame>=self.frames.len() || self.active_layer>=self.layers.len() { return Err("active selection is out of range"); }
+        let mut layer_ids=HashSet::new();
+        if self.layers.iter().any(|l|!layer_ids.insert(l.id)) {return Err("duplicate layer identifiers");}
+        let mut frame_ids=HashSet::new();
+        if self.frames.iter().any(|f|!frame_ids.insert(f.id)) {return Err("duplicate frame identifiers");}
         for frame in &self.frames {
-            if frame.duration_ms==0 || frame.cels.len()!=self.layers.len() { return Err("invalid frame duration or cel count"); }
+            if frame.duration_ms==0 || frame.duration_ms>60_000 || frame.cels.len()!=self.layers.len() { return Err("invalid frame duration or cel count"); }
             if frame.cels.iter().any(|r|r.width!=self.width || r.height!=self.height) { return Err("cel dimensions do not match document"); }
         }
         Ok(())
@@ -62,11 +59,8 @@ impl AnimationDocument {
         Ok(())
     }
     pub fn add_layer(&mut self,name:impl Into<String>)->Result<u64,&'static str> {
-        let layer=Layer::new(name);
-        let id=layer.id;
-        for frame in &mut self.frames {
-            frame.cels.push(Raster::new(self.width,self.height,Rgba8::TRANSPARENT)?);
-        }
+        let layer=Layer::new(name); let id=layer.id;
+        for frame in &mut self.frames { frame.cels.push(Raster::new(self.width,self.height,Rgba8::TRANSPARENT)?); }
         self.layers.push(layer); self.active_layer=self.layers.len()-1; Ok(id)
     }
     pub fn remove_layer(&mut self,index:usize)->Result<(),&'static str> {
@@ -123,12 +117,10 @@ fn tint_onion(dst:&mut Raster,src:&Raster,tint:Rgba8,opacity:f32)->Result<(), &'
     for (i,p) in src.pixels.iter().enumerate() {
         if p.3==0 { continue; }
         let x=(i as u32)%dst.width; let y=(i as u32)/dst.width;
-        let color=Rgba8(tint.0,tint.1,tint.2,p.3);
-        dst.blend_pixel(x,y,color,opacity,1.0,crate::types::BlendMode::Normal);
+        dst.blend_pixel(x,y,Rgba8(tint.0,tint.1,tint.2,p.3),opacity,1.0,crate::types::BlendMode::Normal);
     }
     Ok(())
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
