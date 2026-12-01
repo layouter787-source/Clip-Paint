@@ -1,7 +1,6 @@
 //! Versioned, self-contained .cliprust project codec with strict bounds checking.
-
-use crate::animation::{AnimationDocument,Frame};
-use crate::layers::Layer;
+use crate::animation::{reserve_frame_id,AnimationDocument,Frame};
+use crate::layers::{reserve_layer_id,Layer};
 use crate::raster::Raster;
 use crate::types::{BlendMode,Rgba8};
 
@@ -9,7 +8,6 @@ const MAGIC:&[u8;9]=b"CLIPRUST1";
 const MAX_LAYERS:usize=4096;
 const MAX_FRAMES:usize=100_000;
 const MAX_NAME_BYTES:usize=1_000_000;
-
 pub struct ProjectCodec;
 impl ProjectCodec {
     pub fn encode(document:&AnimationDocument)->Result<Vec<u8>,&'static str> {
@@ -34,8 +32,7 @@ impl ProjectCodec {
     pub fn decode(bytes:&[u8])->Result<AnimationDocument,&'static str> {
         let mut r=Reader{bytes,pos:0};
         if r.take(MAGIC.len())?!=MAGIC { return Err("not a Clip Paint project or unsupported version"); }
-        let width=r.u32()?; let height=r.u32()?; let fps=r.u16()?;
-        let name=r.string()?;
+        let width=r.u32()?; let height=r.u32()?; let fps=r.u16()?; let name=r.string()?;
         let layer_count=r.u32()? as usize;
         if layer_count==0 || layer_count>MAX_LAYERS { return Err("project layer count is invalid"); }
         let mut layers=Vec::with_capacity(layer_count);
@@ -43,6 +40,7 @@ impl ProjectCodec {
             let id=r.u64()?; let layer_name=r.string()?;
             let visible=r.byte()?!=0; let locked=r.byte()?!=0; let opacity=r.byte()?;
             let blend_mode=match r.byte()? {0=>BlendMode::Normal,1=>BlendMode::Multiply,2=>BlendMode::Screen,3=>BlendMode::Add,4=>BlendMode::Erase,_=>return Err("unknown layer blend mode")};
+            reserve_layer_id(id);
             layers.push(Layer{id,name:layer_name,visible,locked,opacity,blend_mode});
         }
         let frame_count=r.u32()? as usize;
@@ -57,16 +55,13 @@ impl ProjectCodec {
             let cel_count=r.u32()? as usize;
             if cel_count!=layer_count { return Err("project frame/layer count mismatch"); }
             let mut cels=Vec::with_capacity(cel_count);
-            for _ in 0..cel_count {
-                let raw=r.take(cel_bytes)?;
-                cels.push(Raster::from_rgba_bytes(width,height,raw)?);
-            }
+            for _ in 0..cel_count { cels.push(Raster::from_rgba_bytes(width,height,r.take(cel_bytes)?)?); }
+            reserve_frame_id(id);
             frames.push(Frame{id,duration_ms,cels});
         }
         if r.pos!=bytes.len() { return Err("project contains trailing or corrupt data"); }
         let document=AnimationDocument{name,width,height,fps,layers,frames,active_frame:0,active_layer:0};
-        document.validate()?;
-        Ok(document)
+        document.validate()?; Ok(document)
     }
 }
 fn put_u16(out:&mut Vec<u8>,v:u16) { out.extend_from_slice(&v.to_le_bytes()); }
@@ -93,21 +88,16 @@ impl<'a> Reader<'a> {
         String::from_utf8(self.take(len)?.to_vec()).map_err(|_|"project string is not UTF-8")
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test] fn project_round_trip_preserves_frames_and_pixels() {
         let mut d=AnimationDocument::new("Sample",4,4,24).unwrap();
         d.frames[0].cels[0].set_pixel(2,1,Rgba8::new(10,20,30,255));
-        d.add_layer("Sketch").unwrap();
-        d.add_frame().unwrap();
-        let bytes=ProjectCodec::encode(&d).unwrap();
-        let decoded=ProjectCodec::decode(&bytes).unwrap();
+        d.add_layer("Sketch").unwrap(); d.add_frame().unwrap();
+        let bytes=ProjectCodec::encode(&d).unwrap(); let decoded=ProjectCodec::decode(&bytes).unwrap();
         assert_eq!(decoded.width,d.width); assert_eq!(decoded.layers.len(),2); assert_eq!(decoded.frames.len(),2);
         assert_eq!(decoded.frames[0].cels[0].pixel(2,1),Some(Rgba8::new(10,20,30,255)));
     }
-    #[test] fn truncated_projects_are_rejected() {
-        assert!(ProjectCodec::decode(b"CLIPRUST1").is_err());
-    }
+    #[test] fn truncated_projects_are_rejected() { assert!(ProjectCodec::decode(b"CLIPRUST1").is_err()); }
 }
