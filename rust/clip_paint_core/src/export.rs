@@ -1,17 +1,13 @@
 //! Export to PNG, animated GIF, sprite sheets and uncompressed RGBA buffers.
-
 use crate::animation::AnimationDocument;
 use crate::raster::Raster;
 use crate::types::{BlendMode,Rgba8};
-
 use image::{AnimationEncoder,Delay,Frame as ImageFrame,ImageFormat,RgbaImage};
 use std::io::Cursor;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub struct SpriteSheetOptions { pub columns:u32,pub spacing:u32,pub background:Rgba8 }
-impl Default for SpriteSheetOptions {
-    fn default()->Self { Self{columns:4,spacing:0,background:Rgba8::TRANSPARENT} }
-}
+impl Default for SpriteSheetOptions { fn default()->Self { Self{columns:4,spacing:0,background:Rgba8::TRANSPARENT} } }
 pub struct ExportEngine;
 impl ExportEngine {
     pub fn raw_rgba(raster:&Raster)->Vec<u8> { raster.to_rgba_bytes() }
@@ -50,16 +46,12 @@ impl ExportEngine {
         let mut sheet=Raster::new(width as u32,height as u32,options.background)?;
         for index in 0..count {
             let col=index%columns; let row=index/columns;
-            let origin_x=options.spacing+(document.width+options.spacing)*col;
-            let origin_y=options.spacing+(document.height+options.spacing)*row;
+            let origin_x=(spacing+(document.width as u64+spacing)*col as u64) as u32;
+            let origin_y=(spacing+(document.height as u64+spacing)*row as u64) as u32;
             let frame=document.composite_frame(index as usize)?;
-            for y in 0..document.height {
-                for x in 0..document.width {
-                    if let Some(pixel)=frame.pixel(x,y) {
-                        sheet.blend_pixel(origin_x+x,origin_y+y,pixel,1.0,1.0,BlendMode::Normal);
-                    }
-                }
-            }
+            for y in 0..document.height { for x in 0..document.width {
+                if let Some(pixel)=frame.pixel(x,y) { sheet.blend_pixel(origin_x+x,origin_y+y,pixel,1.0,1.0,BlendMode::Normal); }
+            }}
         }
         Ok(sheet)
     }
