@@ -62,6 +62,12 @@ jobs:
             git push origin "HEAD:${{ github.ref_name }}"
           fi
 
+      - name: Integrate Android flipbook timeline overlay
+        run: |
+          test -f android-overlay/src/main/kotlin/com/clippaint/AnimationFrameStore.kt
+          test -f android-overlay/src/main/kotlin/com/clippaint/AnimationTimelineView.kt
+          cp -a android-overlay/src/main/kotlin/. app/src/main/kotlin/
+
       - name: Apply Kotlin compatibility patch
         run: patch --forward -p1 < ci/patches/001-kotlin-dp-jvm-signature.patch
 
