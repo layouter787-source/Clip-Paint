@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.HorizontalScrollView
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -37,10 +38,10 @@ class AnimationTimelineView(
         elevation = dp(9).toFloat()
         controls.orientation = HORIZONTAL
         controls.gravity = Gravity.CENTER_VERTICAL
-        addView(controls, LayoutParams(WRAP_CONTENT, MATCH_PARENT))
+        addView(controls, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
         scroll.isHorizontalScrollBarEnabled = false
-        scroll.addView(frames, FrameLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
-        val frameParams = LayoutParams(0, MATCH_PARENT, 1f)
+        scroll.addView(frames, HorizontalScrollView.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val frameParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
         frameParams.leftMargin = dp(4)
         addView(scroll, frameParams)
     }
@@ -77,8 +78,11 @@ class AnimationTimelineView(
                 dp(12).toFloat()
             )
             item.setPadding(dp(10), 0, dp(10), 0)
-            val p = LayoutParams(WRAP_CONTENT, MATCH_PARENT)
-            p.setMargins(dp(3), dp(2), dp(3), dp(2))
+            val p = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            p.leftMargin = dp(3)
+            p.topMargin = dp(2)
+            p.rightMargin = dp(3)
+            p.bottomMargin = dp(2)
             frames.addView(item, p)
             item.setOnClickListener { onSelect(i) }
         }
@@ -93,8 +97,11 @@ class AnimationTimelineView(
         item.setTextColor(Color.WHITE)
         item.background = rounded(Color.parseColor("#30333B"), dp(10).toFloat())
         item.setPadding(dp(9), 0, dp(9), 0)
-        val p = LayoutParams(WRAP_CONTENT, MATCH_PARENT)
-        p.setMargins(dp(2), dp(2), dp(2), dp(2))
+        val p = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        p.leftMargin = dp(2)
+        p.topMargin = dp(2)
+        p.rightMargin = dp(2)
+        p.bottomMargin = dp(2)
         controls.addView(item, p)
         item.setOnClickListener { action() }
     }
