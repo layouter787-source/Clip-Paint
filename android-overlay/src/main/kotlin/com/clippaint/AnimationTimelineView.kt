@@ -6,6 +6,7 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.widget.HorizontalScrollView
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -38,7 +39,7 @@ class AnimationTimelineView(
         controls.gravity = Gravity.CENTER_VERTICAL
         addView(controls, LayoutParams(WRAP_CONTENT, MATCH_PARENT))
         scroll.isHorizontalScrollBarEnabled = false
-        scroll.addView(frames, LayoutParams(WRAP_CONTENT, MATCH_PARENT))
+        scroll.addView(frames, FrameLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
         val frameParams = LayoutParams(0, MATCH_PARENT, 1f)
         frameParams.leftMargin = dp(4)
         addView(scroll, frameParams)
