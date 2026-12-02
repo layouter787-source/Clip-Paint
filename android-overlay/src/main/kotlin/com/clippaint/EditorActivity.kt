@@ -53,6 +53,24 @@ class EditorActivity : Activity() {
     private var ticks = 0
     private var fitted = false
     private var panelKind = 0  // 0 nenhum, 1 ferramenta, 2 camadas
+    private lateinit var animationFrames: AnimationFrameStore
+    private lateinit var animationTimeline: AnimationTimelineView
+    private var animationPlaying = false
+
+    private val animationPlayback = object : Runnable {
+        override fun run() {
+            if (!animationPlaying || !::animationFrames.isInitialized) return
+            val next = (animationFrames.currentFrame + 1) % animationFrames.frameCount
+            if (!animationFrames.select(next, savePrevious = false)) {
+                stopAnimationPlayback()
+                showToast("Falha durante a reprodução")
+                return
+            }
+            refreshAnimationTimeline()
+            val delay = (1000L / animationFrames.fps.coerceAtLeast(1)).coerceAtLeast(1L)
+            handler.postDelayed(this, delay)
+        }
+    }
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -75,6 +93,7 @@ class EditorActivity : Activity() {
         buildUi()
         Native.openProject(project.cpd(this).absolutePath, project.w, project.h, project.transparent, project.dpi)
         if (intent.getBooleanExtra("new", false) && !project.transparent) Native.setPaperColor(project.paper)
+        setupAnimationTimeline()
     }
 
     // ------------------------------------------------------------------ construcao
@@ -203,6 +222,13 @@ class EditorActivity : Activity() {
         margins(trBar, edge + l, barTop, edge + r, 0)
         margins(bottomRow, 0, 0, 0, b + dp(12f))
         margins(toastView, 0, 0, 0, b + dp(12f) + dp(68f) + dp(14f))
+        if (::animationTimeline.isInitialized) {
+            val timelineLp = animationTimeline.layoutParams as FrameLayout.LayoutParams
+            timelineLp.leftMargin = l + edge
+            timelineLp.rightMargin = r + edge
+            timelineLp.bottomMargin = b + dp(12f) + dp(68f) + dp(18f)
+            animationTimeline.layoutParams = timelineLp
+        }
 
         val portrait = w < h
         val panelLp = panelHost.layoutParams as FrameLayout.LayoutParams
@@ -221,7 +247,8 @@ class EditorActivity : Activity() {
         }
         // margens do canvas (para "ajustar a tela")
         val top = (t + dp(10f) + dp(58f)).toFloat()
-        val bottom = (b + dp(12f) + dp(68f) + dp(10f)).toFloat()
+        val timelineExtra = if (::animationTimeline.isInitialized) dp(66f) else 0
+        val bottom = (b + dp(12f) + dp(68f) + dp(10f) + timelineExtra).toFloat()
         Native.setMargins(top, bottom)
         if (!fitted) {
             fitted = true
