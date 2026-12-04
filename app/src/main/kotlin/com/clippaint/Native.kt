@@ -25,6 +25,12 @@ object Native {
     @JvmStatic external fun docHeight(): Int
     @JvmStatic external fun getZoom(): Float
 
+    // ---- malha de deformacao (coordenadas no espaco do documento) ----
+    @JvmStatic external fun screenToDoc(x: Float, y: Float): FloatArray
+    @JvmStatic external fun docToScreen(x: Float, y: Float): FloatArray
+    @JvmStatic external fun activeLayerBounds(): FloatArray
+    @JvmStatic external fun deformActiveLayer(rest: FloatArray, posed: FloatArray, triangles: IntArray): Boolean
+
     /** [acao, indice, nPonteiros, tempo] + por ponteiro [id, tipo, x, y, pressao, nHist] + nHist*[x, y, pressao, tempo] */
     @JvmStatic external fun touch(data: DoubleArray)
 
