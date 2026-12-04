@@ -283,7 +283,7 @@ class DreamsStudioActivity : Activity() {
         })
         timelineScroll.addView(timeline)
         timelinePanel.addView(timelineScroll, LinearLayout.LayoutParams(-1, dp(112)))
-        root.addView(timelinePanel, LinearLayout.LayoutParams(-1, dp(154)).apply {
+        root.addView(timelinePanel, LinearLayout.LayoutParams(-1, dp(164)).apply {
             setMargins(dp(7), dp(3), dp(7), dp(3))
         })
 
@@ -294,11 +294,6 @@ class DreamsStudioActivity : Activity() {
             setBackgroundColor(Color.rgb(18, 19, 20))
         }
         StudioMode.values().forEach { m ->
-            val icon = when (m) {
-                StudioMode.COMPOSE -> R.drawable.ic_brush
-                StudioMode.PERFORM -> R.drawable.ic_move
-                StudioMode.KEYFRAME -> R.drawable.ic_star
-            }
             val b = TextView(this).apply {
                 text = when (m) {
                     StudioMode.COMPOSE -> "✎  Compose"
@@ -573,8 +568,8 @@ class DreamsStudioActivity : Activity() {
         }
         if (::timeline.isInitialized) {
             if (timelineLayoutDuration != doc.duration || timelineLayoutTrackCount != doc.tracks.size) {
-                val timelineHeight = max(190, 25 + doc.tracks.size * 52)
-                timelineScroll.layoutParams = FrameLayout.LayoutParams(-1, dp(timelineHeight))
+                val timelineHeight = max(112, 25 + doc.tracks.size * 52)
+                timelineScroll.layoutParams = LinearLayout.LayoutParams(-1, dp(timelineHeight))
                 timeline.layoutParams = FrameLayout.LayoutParams(dp(92 + doc.duration * 7), dp(timelineHeight))
                 timelineLayoutDuration = doc.duration
                 timelineLayoutTrackCount = doc.tracks.size
