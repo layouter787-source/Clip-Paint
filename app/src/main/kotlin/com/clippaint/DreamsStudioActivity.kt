@@ -161,7 +161,7 @@ class DreamsStudioActivity : Activity() {
         timelineScroll.addView(timeline)
         root.addView(ScrollView(this).apply {
             isFillViewport = false
-            addView(timelineScroll, LinearLayout.LayoutParams(-1, dp(190)))
+            addView(timelineScroll, FrameLayout.LayoutParams(-1, dp(190)))
         }, LinearLayout.LayoutParams(-1, dp(190)))
         setContentView(root)
         ensureClip()
@@ -219,8 +219,8 @@ class DreamsStudioActivity : Activity() {
         }
         if (::timeline.isInitialized) {
             val timelineHeight = max(190, 25 + doc.tracks.size * 52)
-            timelineScroll.layoutParams = LinearLayout.LayoutParams(-1, dp(timelineHeight))
-            timeline.layoutParams = LinearLayout.LayoutParams(dp(92 + doc.duration * 7), dp(timelineHeight))
+            timelineScroll.layoutParams = FrameLayout.LayoutParams(-1, dp(timelineHeight))
+            timeline.layoutParams = FrameLayout.LayoutParams(dp(92 + doc.duration * 7), dp(timelineHeight))
             timeline.invalidate()
         }
         if (::status.isInitialized) status.text = "${mode.title}   •   Frame ${doc.currentFrame + 1}/${doc.duration}   •   ${doc.fps} FPS   •   ${doc.tracks.size} faixas"
@@ -336,7 +336,7 @@ private class StudioStage(ctx: Context, private val doc: StudioDocument) : View(
         if (h > height * .88f) { h = height * .88f; w = h * aspect }
         board.set((width - w) / 2f, (height - h) / 2f, (width + w) / 2f, (height + h) / 2f)
         p.style = Paint.Style.FILL; p.color = Color.WHITE; p.alpha = 255; canvas.drawRect(board, p)
-        p.style = Paint.Style.STROKE; p.strokeWidth = dp(1); p.color = Color.rgb(175, 177, 178); canvas.drawRect(board, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = dp(1).toFloat(); p.color = Color.rgb(175, 177, 178); canvas.drawRect(board, p)
         doc.tracks.asReversed().filter { it.visible }.forEach { track ->
             track.clips.forEach clipLoop@ { clip ->
                 if (doc.currentFrame < clip.start || doc.currentFrame >= clip.start + clip.duration) return@clipLoop
