@@ -31,17 +31,30 @@ size_t StudioHistory::bytesLocked() const {
 }
 
 void StudioHistory::trimLocked() {
-    while ((undoOrder_.size() > kMaxSnapshots || bytesLocked() > kMaxBytes) &&
-           !undo_.empty()) {
-        undo_.erase(undo_.begin());
-        auto it = std::find(undoOrder_.begin(), undoOrder_.end(), Studio);
-        if (it != undoOrder_.end()) undoOrder_.erase(it);
+    while (undoOrder_.size() + redoOrder_.size() > kMaxSnapshots) {
+        if (!undoOrder_.empty()) {
+            const Action oldest = undoOrder_.front();
+            undoOrder_.erase(undoOrder_.begin());
+            if (oldest == Studio && !undo_.empty()) undo_.erase(undo_.begin());
+        } else if (!redoOrder_.empty()) {
+            const Action oldest = redoOrder_.front();
+            redoOrder_.erase(redoOrder_.begin());
+            if (oldest == Studio && !redo_.empty()) redo_.erase(redo_.begin());
+        }
     }
-    while ((undoOrder_.size() + redoOrder_.size() > kMaxSnapshots ||
-            bytesLocked() > kMaxBytes) && !redo_.empty()) {
+
+    while (bytesLocked() > kMaxBytes && !undo_.empty()) {
+        const auto it = std::find(undoOrder_.begin(), undoOrder_.end(), Studio);
+        if (it == undoOrder_.end()) break;
+        undoOrder_.erase(it);
+        undo_.erase(undo_.begin());
+    }
+
+    while (bytesLocked() > kMaxBytes && !redo_.empty()) {
+        const auto it = std::find(redoOrder_.begin(), redoOrder_.end(), Studio);
+        if (it == redoOrder_.end()) break;
+        redoOrder_.erase(it);
         redo_.erase(redo_.begin());
-        auto it = std::find(redoOrder_.begin(), redoOrder_.end(), Studio);
-        if (it != redoOrder_.end()) redoOrder_.erase(it);
     }
 }
 
