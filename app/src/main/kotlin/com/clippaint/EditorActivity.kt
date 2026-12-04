@@ -102,11 +102,13 @@ class EditorActivity : Activity() {
         val home = IconButton(this, R.drawable.ic_back, 46f, 24f).tip("Início").click { finish() }
         val layers = IconButton(this, R.drawable.ic_layers, 46f, 24f).tip("Camadas").click { toggleLayers() }
         val animation = TextView(this).apply {
-            text = "ANIM"
-            textSize = 11f
-            setTextColor(Color.WHITE)
+            text = "ANIMAÇÃO"
+            textSize = 10f
+            setTextColor(T.TEXT)
             gravity = Gravity.CENTER
-            setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            background = ripple(roundBg(T.SURFACE3, dp(16f).toFloat()))
+            setPadding(dp(12f), dp(9f), dp(12f), dp(9f))
             setOnClickListener { startActivity(Intent(this@EditorActivity, AnimationActivity::class.java)) }
             contentDescription = "Abrir espaço de animação"
         }
