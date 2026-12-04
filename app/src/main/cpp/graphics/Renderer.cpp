@@ -342,24 +342,50 @@ void Renderer::recomposite(const Document& doc, RectI r, const LayerXform& xf) {
     mipsStale_ = true;
 }
 
-void Renderer::syncDocument(const Document& doc, const LayerXform& xf) {
+void Renderer::syncDocument(Document& doc, const LayerXform& xf) {
     if (!egl_.ready()) return;
     ensureCompositor(doc);
+
+    // Structural changes, transform previews, or a new GL context need a
+    // complete scan. Normal drawing consumes only tiles dirtied by the CPU.
+    const bool full = doc.structRev != lastStructRev_ || xf.active || lastXformActive_;
+    const std::vector<DirtyTile> dirty = doc.takeDirtyTiles();
     RectI changed;
-    for (const Layer& l : doc.state.layers) {
-        LayerGpu& g = gpuLayer(doc, l.id);
-        for (int ty = 0; ty < doc.tilesY(); ++ty) {
-            for (int tx = 0; tx < doc.tilesX(); ++tx) {
-                const size_t idx = (size_t)ty * doc.tilesX() + tx;
-                const Tile* t = doc.readTile(l, tx, ty);
-                const uint32_t ver = t ? t->version : 0;
-                if (ver == g.ver[idx]) continue;
-                uploadTile(doc, l, g, tx, ty);
-                g.ver[idx] = ver;
-                changed.unite(RectI(tx * TILE, ty * TILE, tx * TILE + TILE, ty * TILE + TILE));
+
+    if (full) {
+        for (const Layer& l : doc.state.layers) {
+            LayerGpu& g = gpuLayer(doc, l.id);
+            for (int ty = 0; ty < doc.tilesY(); ++ty) {
+                for (int tx = 0; tx < doc.tilesX(); ++tx) {
+                    const size_t idx = (size_t)ty * (size_t)doc.tilesX() + (size_t)tx;
+                    const Tile* t = doc.readTile(l, tx, ty);
+                    const uint32_t ver = t ? t->version : 0;
+                    if (ver == g.ver[idx]) continue;
+                    uploadTile(doc, l, g, tx, ty);
+                    g.ver[idx] = ver;
+                    changed.unite(RectI(tx * TILE, ty * TILE, tx * TILE + TILE, ty * TILE + TILE));
+                }
             }
         }
+    } else {
+        for (const DirtyTile& item : dirty) {
+            const auto it = std::find_if(doc.state.layers.begin(), doc.state.layers.end(),
+                [&](const Layer& layer) { return layer.id == item.layerId; });
+            if (it == doc.state.layers.end()) continue;
+            LayerGpu& g = gpuLayer(doc, it->id);
+            const size_t idx = item.index;
+            if (idx >= g.ver.size()) continue;
+            const int tx = static_cast<int>(idx % static_cast<size_t>(doc.tilesX()));
+            const int ty = static_cast<int>(idx / static_cast<size_t>(doc.tilesX()));
+            const Tile* tile = doc.readTile(*it, tx, ty);
+            const uint32_t version = tile ? tile->version : 0;
+            if (version == g.ver[idx]) continue;
+            uploadTile(doc, *it, g, tx, ty);
+            g.ver[idx] = version;
+            changed.unite(RectI(tx * TILE, ty * TILE, tx * TILE + TILE, ty * TILE + TILE));
+        }
     }
+
     // Libera texturas de camadas removidas (mantem algumas para desfazer).
     if (layers_.size() > doc.state.layers.size() + 6) {
         for (auto it = layers_.begin(); it != layers_.end();) {
@@ -370,7 +396,7 @@ void Renderer::syncDocument(const Document& doc, const LayerXform& xf) {
             it = layers_.erase(it);
         }
     }
-    const bool full = doc.structRev != lastStructRev_ || xf.active || lastXformActive_;
+
     if (full) {
         recomposite(doc, RectI(0, 0, texW_, texH_), xf);
     } else if (!changed.empty()) {
