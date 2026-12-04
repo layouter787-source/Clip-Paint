@@ -134,32 +134,38 @@ JF(jlong, docContentRevision)(JNIEnv*, jclass) { LOCK(); return static_cast<jlon
 JF(jfloat, getZoom)(JNIEnv*, jclass) { LOCK(); return E.ed.view.scale; }
 
 // Layout: [acao, indice, nPonteiros, tempo] + por ponteiro [id, tipo, x, y, pressao, nHist] + nHist*[x, y, pressao, tempo]
-JF(void, touch)(JNIEnv* env, jclass, jdoubleArray data) {
-    const jsize n = env->GetArrayLength(data);
+JF(void, touch)(JNIEnv* env, jclass, jdoubleArray data, jint usedLength) {
+    if (!data) return;
+    const jsize arrayLength = env->GetArrayLength(data);
+    const jsize n = std::clamp<jsize>(static_cast<jsize>(usedLength), 0, arrayLength);
+    if (n < 4) return;
     jdouble* d = env->GetDoubleArrayElements(data, nullptr);
     if (!d) return;
+
     TouchEvent ev;
-    if (n >= 4) {
-        ev.action = (int)d[0];
-        ev.actionIndex = (int)d[1];
-        const int np = (int)d[2];
-        ev.time = d[3];
-        jsize pos = 4;
-        for (int i = 0; i < np && pos + 6 <= n; ++i) {
-            TouchPointer p;
-            p.id = (int)d[pos];
-            p.toolType = (int)d[pos + 1];
-            p.x = (float)d[pos + 2];
-            p.y = (float)d[pos + 3];
-            p.pressure = (float)d[pos + 4];
-            const int nh = (int)d[pos + 5];
-            pos += 6;
-            for (int h = 0; h < nh && pos + 4 <= n; ++h, pos += 4)
-                p.history.push_back({(float)d[pos], (float)d[pos + 1], (float)d[pos + 2], d[pos + 3]});
-            ev.pointers.push_back(std::move(p));
-        }
+    ev.action = static_cast<int>(d[0]);
+    ev.actionIndex = static_cast<int>(d[1]);
+    const int np = clampi(static_cast<int>(d[2]), 0, 16);
+    ev.time = d[3];
+    ev.pointers.reserve(static_cast<size_t>(np));
+
+    jsize pos = 4;
+    for (int i = 0; i < np && pos + 6 <= n; ++i) {
+        TouchPointer p;
+        p.id = static_cast<int>(d[pos]);
+        p.toolType = static_cast<int>(d[pos + 1]);
+        p.x = static_cast<float>(d[pos + 2]);
+        p.y = static_cast<float>(d[pos + 3]);
+        p.pressure = static_cast<float>(d[pos + 4]);
+        const int nh = clampi(static_cast<int>(d[pos + 5]), 0, (n - pos - 6) / 4);
+        pos += 6;
+        p.history.reserve(static_cast<size_t>(nh));
+        for (int h = 0; h < nh && pos + 4 <= n; ++h, pos += 4)
+            p.history.push_back({static_cast<float>(d[pos]), static_cast<float>(d[pos + 1]),
+                                 static_cast<float>(d[pos + 2]), d[pos + 3]});
+        ev.pointers.push_back(std::move(p));
     }
-    env->ReleaseDoubleArrayElements(data, d, 2 /* JNI_ABORT */);
+    env->ReleaseDoubleArrayElements(data, d, JNI_ABORT);
     Engine::get().touch(ev);
 }
 
