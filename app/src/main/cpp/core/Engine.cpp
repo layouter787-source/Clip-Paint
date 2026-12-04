@@ -6,6 +6,7 @@
 
 #include "../third_party/animbrush/include/animbrush/animbrush.hpp"
 #include "Overlay.h"
+#include "../animation/StudioHistory.h"
 
 #define ELOGI(...) __android_log_print(ANDROID_LOG_INFO, "ClipPaint", __VA_ARGS__)
 #define ELOGE(...) __android_log_print(ANDROID_LOG_ERROR, "ClipPaint", __VA_ARGS__)
@@ -72,6 +73,7 @@ bool Engine::openProjectInternal(const std::string& path, int w, int h, bool tra
         std::lock_guard<std::mutex> g(mtx);
         ed.cancelCanvasAction();
         if (ed.transforming) ed.cancelTransform();
+        StudioHistory::get().clearRasterActions();
         bool loaded = false;
         if (fileExists(path)) {
             loaded = restoreCachedFrame(path);

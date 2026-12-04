@@ -766,6 +766,9 @@ class DreamsStudioActivity : Activity() {
             if (doc.tracks.isEmpty()) doc.tracks.add(StudioTrack(doc.nextId++, "Desenho 1"))
             doc.selectedTrack = root.optInt("selectedTrack", 0).coerceIn(0, doc.tracks.lastIndex)
             doc.selectedClipId = root.optLong("selectedClipId", -1L)
+            if (doc.selectedClipId == -1L || doc.tracks.none { t -> t.clips.any { it.id == doc.selectedClipId } }) {
+                doc.selectedClipId = doc.tracks.firstNotNullOfOrNull { it.clips.firstOrNull()?.id } ?: -1L
+            }
             val selected = root.optJSONArray("selectedIds") ?: JSONArray()
             for (i in 0 until selected.length()) doc.selectedIds.add(selected.optLong(i))
         } catch (_: Exception) { toast("Não foi possível abrir o projeto de animação") }
@@ -792,6 +795,7 @@ class DreamsStudioActivity : Activity() {
     override fun onDestroy() {
         handler.removeCallbacks(playback)
         runCatching { Native.clearAnimationPose() }
+        runCatching { Native.studioHistoryClear() }
         super.onDestroy()
     }
 }

@@ -166,6 +166,7 @@ public:
     void dropLastUndo(); // descarta o ultimo snapshot (acao cancelada)
     bool undo();
     bool redo();
+    void clearRedoHistory() { redo_.clear(); }
     bool canUndo() const { return !undo_.empty(); }
     bool canRedo() const { return !redo_.empty(); }
     void restoreLastUndo();  // volta ao ultimo snapshot e o descarta (cancelar traco)

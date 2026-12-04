@@ -188,8 +188,20 @@ JF(jintArray, state)(JNIEnv* env, jclass) {
 
 JF(jstring, toastText)(JNIEnv* env, jclass) { LOCK(); return toJ(env, E.ed.toastText); }
 
-JF(void, undo)(JNIEnv*, jclass) { { LOCK(); E.ed.undo(); } Engine::get().requestRender(); }
-JF(void, redo)(JNIEnv*, jclass) { { LOCK(); E.ed.redo(); } Engine::get().requestRender(); }
+JF(void, undo)(JNIEnv*, jclass) {
+    const auto action = StudioHistory::get().lastUndoAction();
+    if (action == StudioHistory::Raster || action == StudioHistory::None) {
+        { LOCK(); if (E.ed.doc.canUndo()) E.ed.undo(); }
+    }
+    Engine::get().requestRender();
+}
+JF(void, redo)(JNIEnv*, jclass) {
+    const auto action = StudioHistory::get().lastRedoAction();
+    if (action == StudioHistory::Raster || action == StudioHistory::None) {
+        { LOCK(); if (E.ed.doc.canRedo()) E.ed.redo(); }
+    }
+    Engine::get().requestRender();
+}
 
 // ---------------------------------------------------------------- ferramentas
 
@@ -464,7 +476,12 @@ JF(void, studioHistoryReset)(JNIEnv* env, jclass, jstring state) {
     StudioHistory::get().reset(toStd(env, state));
 }
 JF(jboolean, studioHistoryCommit)(JNIEnv* env, jclass, jstring state) {
-    return StudioHistory::get().commit(toStd(env, state)) ? JNI_TRUE : JNI_FALSE;
+    const bool committed = StudioHistory::get().commit(toStd(env, state));
+    if (committed) {
+        LOCK();
+        E.ed.doc.clearRedoHistory();
+    }
+    return committed ? JNI_TRUE : JNI_FALSE;
 }
 JF(jstring, studioHistoryUndo)(JNIEnv* env, jclass) {
     std::string state;
@@ -479,4 +496,7 @@ JF(jboolean, studioHistoryCanUndo)(JNIEnv*, jclass) {
 }
 JF(jboolean, studioHistoryCanRedo)(JNIEnv*, jclass) {
     return StudioHistory::get().canRedo() ? JNI_TRUE : JNI_FALSE;
+}
+JF(void, studioHistoryClear)(JNIEnv*, jclass) {
+    StudioHistory::get().clear();
 }

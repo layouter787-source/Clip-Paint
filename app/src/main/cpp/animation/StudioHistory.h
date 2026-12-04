@@ -1,21 +1,35 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <mutex>
 #include <string>
 #include <vector>
 
 namespace ClipPaint {
 
-// Bounded history for animation-studio project snapshots. Canvas raster history
-// remains in Document; this stack stores timeline, clip, exposure and keyframe state.
+// The native router orders timeline and raster actions in one undo/redo stream.
+// Timeline snapshots are bounded; raster pixels remain in Document's COW history.
 class StudioHistory {
 public:
+    enum Action : uint8_t { None = 0, Studio = 1, Raster = 2 };
+
     static StudioHistory& get();
     void reset(std::string state);
+    void clear();
+
     bool commit(std::string state);
     bool undo(std::string& outState);
     bool redo(std::string& outState);
+
+    void recordRasterAction();
+    void forgetLastRasterAction();
+    void clearRasterActions();
+    void completeRasterUndo();
+    void completeRasterRedo();
+
+    Action lastUndoAction() const;
+    Action lastRedoAction() const;
     bool canUndo() const;
     bool canRedo() const;
 
@@ -31,6 +45,8 @@ private:
     std::string current_;
     std::vector<std::string> undo_;
     std::vector<std::string> redo_;
+    std::vector<Action> undoOrder_;
+    std::vector<Action> redoOrder_;
 };
 
 } // namespace ClipPaint

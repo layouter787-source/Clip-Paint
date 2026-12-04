@@ -1,4 +1,5 @@
 #include "Document.h"
+#include "../animation/StudioHistory.h"
 #include "BlendMath.h"
 
 #include <chrono>
@@ -285,17 +286,22 @@ void Document::pushUndo() {
     s.st = state;
     undo_.push_back(std::move(s));
     redo_.clear();
+    StudioHistory::get().recordRasterAction();
     trimHistory();
 }
 
 void Document::dropLastUndo() {
-    if (!undo_.empty()) undo_.pop_back();
+    if (!undo_.empty()) {
+        undo_.pop_back();
+        StudioHistory::get().forgetLastRasterAction();
+    }
 }
 
 void Document::restoreLastUndo() {
     if (undo_.empty()) return;
     state = undo_.back().st;
     undo_.pop_back();
+    StudioHistory::get().forgetLastRasterAction();
     touch();
 }
 
@@ -309,6 +315,7 @@ bool Document::undo() {
     undo_.pop_back();
     state.active = clampi(state.active, 0, layerCount() - 1);
     touch();
+    StudioHistory::get().completeRasterUndo();
     return true;
 }
 
@@ -322,6 +329,7 @@ bool Document::redo() {
     redo_.pop_back();
     state.active = clampi(state.active, 0, layerCount() - 1);
     touch();
+    StudioHistory::get().completeRasterRedo();
     return true;
 }
 

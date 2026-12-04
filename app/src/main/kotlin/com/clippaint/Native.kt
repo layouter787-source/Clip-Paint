@@ -140,4 +140,5 @@ object Native {
     @JvmStatic external fun studioHistoryRedo(): String?
     @JvmStatic external fun studioHistoryCanUndo(): Boolean
     @JvmStatic external fun studioHistoryCanRedo(): Boolean
+    @JvmStatic external fun studioHistoryClear()
 }
