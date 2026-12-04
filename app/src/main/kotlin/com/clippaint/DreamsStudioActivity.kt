@@ -570,7 +570,7 @@ class DreamsStudioActivity : Activity() {
             if (timelineLayoutDuration != doc.duration || timelineLayoutTrackCount != doc.tracks.size) {
                 val timelineHeight = max(112, 25 + doc.tracks.size * 52)
                 timelineScroll.layoutParams = LinearLayout.LayoutParams(-1, dp(timelineHeight))
-                timeline.layoutParams = FrameLayout.LayoutParams(dp(92 + doc.duration * 7), dp(timelineHeight))
+                timeline.layoutParams = FrameLayout.LayoutParams(dp(92 + doc.duration * 20), dp(timelineHeight))
                 timelineLayoutDuration = doc.duration
                 timelineLayoutTrackCount = doc.tracks.size
             }
@@ -924,7 +924,7 @@ private class StudioTimeline(ctx: Context, private val doc: StudioDocument, priv
     private val labelWidth get() = dp(88)
     private val rulerHeight get() = dp(25)
     private val rowHeight get() = dp(52)
-    private val frameWidth get() = dp(7)
+    private val frameWidth get() = dp(20)
     private var downTime = 0L
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas); canvas.drawColor(Color.rgb(29, 30, 31))
@@ -942,14 +942,58 @@ private class StudioTimeline(ctx: Context, private val doc: StudioDocument, priv
             p.color = Color.rgb(190, 192, 193); p.textSize = dp(10).toFloat(); canvas.drawText(track.name.take(12), dp(8).toFloat(), (top + dp(29)).toFloat(), p)
             p.color = if (track.visible) Color.rgb(110, 114, 117) else Color.rgb(65, 67, 69); canvas.drawCircle(dp(75).toFloat(), (top + dp(25)).toFloat(), dp(3).toFloat(), p)
             track.clips.forEach { clip ->
-                val left = labelWidth + clip.start * frameWidth; val right = left + max(clip.duration, 1) * frameWidth
-                p.color = if (doc.selectedIds.contains(clip.id)) Color.rgb(150, 153, 155) else if (clip.id == doc.selectedClipId) Color.rgb(110, 115, 118) else Color.rgb(76, 80, 83)
-                p.style = Paint.Style.FILL; canvas.drawRoundRect(left.toFloat(), (top + dp(7)).toFloat(), right.toFloat(), (top + rowHeight - dp(7)).toFloat(), dp(5).toFloat(), dp(5).toFloat(), p)
-                p.color = Color.rgb(240, 240, 238); p.textSize = dp(9).toFloat(); canvas.drawText(clip.name.take(14), left + dp(5).toFloat(), (top + dp(28)).toFloat(), p)
+                val left = labelWidth + clip.start * frameWidth
+                val right = left + max(clip.duration, 1) * frameWidth
+                p.color = if (doc.selectedIds.contains(clip.id)) Color.rgb(72, 76, 79) else Color.rgb(48, 51, 53)
+                p.style = Paint.Style.FILL
+                canvas.drawRoundRect(left.toFloat(), (top + dp(4)).toFloat(), right.toFloat(), (top + rowHeight - dp(4)).toFloat(), dp(4).toFloat(), dp(4).toFloat(), p)
+                val docW = max(1, Native.docWidth()).toFloat()
+                val docH = max(1, Native.docHeight()).toFloat()
+                for (local in 0 until clip.duration.coerceAtMost(clip.duration)) {
+                    val frameX = labelWidth + (clip.start + local) * frameWidth
+                    val tile = RectF(frameX + dp(1).toFloat(), (top + dp(6)).toFloat(),
+                        frameX + frameWidth - dp(1).toFloat(), (top + rowHeight - dp(6)).toFloat())
+                    p.color = if (clip.id == doc.selectedClipId && local == doc.currentFrame - clip.start)
+                        Color.rgb(92, 96, 99) else Color.rgb(62, 65, 67)
+                    canvas.drawRoundRect(tile, dp(3).toFloat(), dp(3).toFloat(), p)
+                    val strokes = clip.frames[local]
+                    if (!strokes.isNullOrEmpty()) {
+                        canvas.save()
+                        canvas.clipRect(tile)
+                        strokes.forEach { stroke ->
+                            if (stroke.points.size >= 2) {
+                                p.color = stroke.color
+                                p.strokeWidth = max(dp(0.8f).toFloat(), stroke.width * min(tile.width() / docW, tile.height() / docH))
+                                p.strokeCap = Paint.Cap.ROUND
+                                p.strokeJoin = Paint.Join.ROUND
+                                p.style = Paint.Style.STROKE
+                                val path = Path()
+                                stroke.points.forEachIndexed { index, point ->
+                                    val px = tile.left + point.x / docW * tile.width()
+                                    val py = tile.top + point.y / docH * tile.height()
+                                    if (index == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                                }
+                                canvas.drawPath(path, p)
+                                p.style = Paint.Style.FILL
+                            }
+                        }
+                        canvas.restore()
+                    } else if (local == 0) {
+                        p.color = Color.rgb(125, 128, 130)
+                        canvas.drawCircle(tile.centerX(), tile.centerY(), dp(1.5f).toFloat(), p)
+                    }
+                }
                 clip.keys.forEach { key ->
-                    val kx = labelWidth + (clip.start + key.frame) * frameWidth; val ky = top + rowHeight / 2
-                    p.color = Color.rgb(230, 230, 226)
-                    val path = Path().apply { moveTo(kx.toFloat(), (ky - dp(5)).toFloat()); lineTo((kx + dp(5)).toFloat(), ky.toFloat()); lineTo(kx.toFloat(), (ky + dp(5)).toFloat()); lineTo((kx - dp(5)).toFloat(), ky.toFloat()); close() }
+                    val kx = labelWidth + (clip.start + key.frame) * frameWidth + frameWidth / 2
+                    val ky = top + rowHeight - dp(3)
+                    p.color = Color.rgb(235, 235, 230)
+                    val path = Path().apply {
+                        moveTo(kx.toFloat(), (ky - dp(4)).toFloat())
+                        lineTo((kx + dp(4)).toFloat(), ky.toFloat())
+                        lineTo(kx.toFloat(), (ky + dp(4)).toFloat())
+                        lineTo((kx - dp(4)).toFloat(), ky.toFloat())
+                        close()
+                    }
                     canvas.drawPath(path, p)
                 }
             }
