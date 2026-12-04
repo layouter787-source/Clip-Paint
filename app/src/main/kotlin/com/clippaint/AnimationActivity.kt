@@ -87,7 +87,7 @@ class AnimationActivity : Activity() {
         }
         root.addView(modeRow)
 
-        stage = AnimationStage(this, project) { refreshStatus() }
+        stage = AnimationStage(this, project) { if (mode == AnimationMode.BONES) captureBonePose(); refreshStatus() }
         root.addView(stage, LinearLayout.LayoutParams(-1, 0, 1f))
 
         status = TextView(this).apply {
@@ -227,8 +227,7 @@ class AnimationActivity : Activity() {
         project.keys.add(AnimationKey(project.currentFrame, pose.x, pose.y, pose.rotation, pose.scale))
         project.keys.sortBy { it.frame }
         project.boneKeys.removeAll { it.frame == project.currentFrame }
-        project.boneKeys.add(AnimationBoneKey(project.currentFrame, project.bones.map { it.copy(start=PointF(it.start.x,it.start.y), end=PointF(it.end.x,it.end.y)) }))
-        project.boneKeys.sortBy { it.frame }
+        captureBonePose()
         stage.invalidate(); toast("Keyframe de transformação e rig criado no frame ${project.currentFrame + 1}")
     }
 
@@ -240,9 +239,17 @@ class AnimationActivity : Activity() {
         stage.invalidate(); refreshStatus()
     }
 
+    private fun captureBonePose() {
+        project.boneKeys.removeAll { it.frame == project.currentFrame }
+        project.boneKeys.add(AnimationBoneKey(project.currentFrame, project.bones.map { it.copy(start=PointF(it.start.x,it.start.y),end=PointF(it.end.x,it.end.y)) }))
+        project.boneKeys.sortBy { it.frame }
+    }
+
     private fun addBone() {
         val last = project.bones.lastOrNull()?.end ?: PointF(.5f, .5f)
-        project.bones.add(AnimationBone("Bone ${project.bones.size + 1}", PointF(last.x, last.y), PointF((last.x + .12f).coerceAtMost(.95f), (last.y + .12f).coerceAtMost(.95f))))
+        val bone = AnimationBone("Bone ${project.bones.size + 1}", PointF(last.x, last.y), PointF((last.x + .12f).coerceAtMost(.95f), (last.y + .12f).coerceAtMost(.95f)))
+        project.bones.add(bone)
+        project.restBones.add(bone.copy(start=PointF(bone.start.x,bone.start.y),end=PointF(bone.end.x,bone.end.y)))
         mode = AnimationMode.BONES; stage.mode = mode; refreshModes(); stage.invalidate()
         toast("Articulação adicionada")
     }
@@ -366,7 +373,7 @@ private class AnimationDocument {
      * todos os ossos próximos. Não divide o personagem em sprites/peças.
      */
     fun bonesAt(frame: Int): List<AnimationBone> {
-        if (boneKeys.isEmpty()) return bones
+        if (boneKeys.isEmpty()) return restBones
         val before=boneKeys.filter { it.frame<=frame }.maxByOrNull { it.frame }
         val after=boneKeys.filter { it.frame>=frame }.minByOrNull { it.frame }
         if(before==null) return after!!.bones
