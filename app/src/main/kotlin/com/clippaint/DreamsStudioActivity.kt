@@ -963,7 +963,7 @@ private class StudioTimeline(ctx: Context, private val doc: StudioDocument, priv
                         strokes.forEach { stroke ->
                             if (stroke.points.size >= 2) {
                                 p.color = stroke.color
-                                p.strokeWidth = max(dp(0.8f).toFloat(), stroke.width * min(tile.width() / docW, tile.height() / docH))
+                                p.strokeWidth = max(dp(1).toFloat(), stroke.width * min(tile.width() / docW, tile.height() / docH))
                                 p.strokeCap = Paint.Cap.ROUND
                                 p.strokeJoin = Paint.Join.ROUND
                                 p.style = Paint.Style.STROKE
