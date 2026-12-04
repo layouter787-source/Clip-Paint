@@ -304,7 +304,7 @@ class DreamsStudioActivity : Activity() {
 
     private fun nativeFrameFile(frame: Int): File {
         if (frame <= 0) return sourceProject.cpd(this)
-        val dir = File(sourceProject.dir(this), "animation/frames").apply { mkdirs() }
+        val dir = File(sourceProject.dir(this), "animation/frames")
         return File(dir, "frame_%04d.cpd".format(frame + 1))
     }
 
@@ -323,6 +323,7 @@ class DreamsStudioActivity : Activity() {
     private fun saveNativeFrame() {
         if (nativeFrame < 0 || !nativeFrameDirty || !::sourceProject.isInitialized) return
         val target = nativeFrameFile(nativeFrame)
+        target.parentFile?.mkdirs()
         val path = target.absolutePath
         val saved = runCatching { Native.saveProject(path) }.getOrDefault(false)
         if (!saved) return
