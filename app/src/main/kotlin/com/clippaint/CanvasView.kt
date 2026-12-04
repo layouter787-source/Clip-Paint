@@ -8,6 +8,7 @@ import android.view.SurfaceView
 /** Superficie do canvas: a renderizacao (OpenGL ES 3) e feita no motor nativo; aqui so repassamos os toques. */
 class CanvasView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
     var onTouchStart: (() -> Unit)? = null
+    private var touchBuffer = DoubleArray(64)
 
     init {
         holder.addCallback(this)
@@ -33,7 +34,11 @@ class CanvasView(context: Context) : SurfaceView(context), SurfaceHolder.Callbac
         }
         val n = ev.pointerCount
         val hist = if (action == MotionEvent.ACTION_MOVE) ev.historySize else 0
-        val data = DoubleArray(4 + n * (6 + hist * 4))
+        val required = 4 + n * (6 + hist * 4)
+        if (touchBuffer.size < required) {
+            touchBuffer = touchBuffer.copyOf(maxOf(required, touchBuffer.size * 2))
+        }
+        val data = touchBuffer
         data[0] = action.toDouble()
         data[1] = ev.actionIndex.toDouble()
         data[2] = n.toDouble()
@@ -55,7 +60,7 @@ class CanvasView(context: Context) : SurfaceView(context), SurfaceHolder.Callbac
                 pos += 4
             }
         }
-        Native.touch(data)
+        Native.touch(data, pos)
         return true
     }
 }
