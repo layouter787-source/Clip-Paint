@@ -159,6 +159,8 @@ class DreamsStudioActivity : Activity() {
         heading.addView(label("CLIP PAINT", 11f, Color.WHITE, true))
         heading.addView(label("STUDIO", 9f, Color.rgb(165, 167, 169), true))
         top.addView(heading, LinearLayout.LayoutParams(0, dp(42), 1f))
+        top.addView(btn("↶", "Desfazer último comando da timeline ou do desenho") { undoAll() }, lp(38, 42))
+        top.addView(btn("↷", "Refazer último comando da timeline ou do desenho") { redoAll() }, lp(38, 42))
         top.addView(btn("Guardar", "Guardar projeto") { if (save()) toast("Projeto guardado") }, lp(68, 42))
         root.addView(top)
 
@@ -204,7 +206,7 @@ class DreamsStudioActivity : Activity() {
 
         val timelineHead = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(3), dp(10), dp(3)); setBackgroundColor(Color.rgb(35, 36, 37)) }
         timelineHead.addView(label("TIMELINE", 10f, Color.rgb(205, 206, 207), true), LinearLayout.LayoutParams(0, dp(32), 1f))
-        timelineHead.addView(btn("＋ Faixa", "Adicionar faixa") { doc.addTrack(); refresh() }, lp(72, 32))
+        timelineHead.addView(btn("＋ Faixa", "Adicionar faixa") { doc.addTrack(); commitStudioHistory(); refresh() }, lp(72, 32))
         timelineHead.addView(btn("−", "Remover faixa selecionada") { removeTrack(); refresh() }, lp(36, 32))
         timelineHead.addView(btn(if (playing) "Ⅱ" else "▶", "Reproduzir ou pausar") { togglePlayback() }, lp(40, 32))
         timelineHead.addView(btn("＋ Frame", "Adicionar frame ao flipbook") { addFrame() }, lp(68, 32))
@@ -231,6 +233,7 @@ class DreamsStudioActivity : Activity() {
         }, LinearLayout.LayoutParams(-1, dp(190)))
         setContentView(root)
         ensureClip()
+        Native.studioHistoryReset(studioSnapshot())
         refresh()
     }
 
@@ -244,6 +247,7 @@ class DreamsStudioActivity : Activity() {
                 2 -> addTextClip()
                 3 -> doc.addTrack()
             }
+            commitStudioHistory()
             refresh()
         }.show()
     }
@@ -251,7 +255,7 @@ class DreamsStudioActivity : Activity() {
         val input = EditText(this).apply { hint = "Escreve o texto"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE }
         AlertDialog.Builder(this).setTitle("Novo texto").setView(input).setPositiveButton("Adicionar") { _, _ ->
             val text = input.text.toString().trim()
-            if (text.isNotEmpty()) { doc.addClip(ClipKind.TEXT); doc.selectedClip?.text = text }
+            if (text.isNotEmpty()) { doc.addClip(ClipKind.TEXT); doc.selectedClip?.text = text; commitStudioHistory() }
             refresh()
         }.setNegativeButton("Cancelar", null).show()
     }
@@ -260,6 +264,7 @@ class DreamsStudioActivity : Activity() {
         val removed = doc.tracks.removeAt(doc.selectedTrack.coerceIn(0, doc.tracks.lastIndex))
         if (removed.clips.any { it.id == doc.selectedClipId }) doc.selectedClipId = -1L
         doc.selectedTrack = doc.selectedTrack.coerceAtMost(doc.tracks.lastIndex)
+        commitStudioHistory()
     }
     private fun addFrame() {
         val clip = doc.selectedClip
@@ -271,6 +276,7 @@ class DreamsStudioActivity : Activity() {
         clip.duration += 1
         doc.duration = max(doc.duration, clip.start + clip.duration)
         doc.currentFrame = clip.start + insert
+        commitStudioHistory()
         refresh()
     }
     private fun duplicateFrame() {
@@ -286,6 +292,7 @@ class DreamsStudioActivity : Activity() {
         clip.duration += 1
         doc.duration = max(doc.duration, clip.start + clip.duration)
         doc.currentFrame = clip.start + insert
+        commitStudioHistory()
         refresh()
     }
     private fun deleteFrame() {
@@ -299,12 +306,14 @@ class DreamsStudioActivity : Activity() {
         }
         clip.duration -= 1
         doc.currentFrame = (clip.start + local - 1).coerceAtLeast(clip.start)
+        commitStudioHistory()
         refresh()
     }
     private fun addKeyframe() {
         val clip = doc.selectedClip ?: run { toast("Seleciona um conteúdo na timeline"); return }
         val local = doc.localFrame(clip); val pose = clip.poseAt(local)
         clip.setKey(StudioKey(local, pose.x, pose.y, pose.scale, pose.rotation, pose.opacity))
+        commitStudioHistory()
         mode = StudioMode.KEYFRAME
         refresh(); toast("Quadro-chave criado no frame ${doc.currentFrame + 1}")
     }
@@ -604,41 +613,103 @@ class DreamsStudioActivity : Activity() {
             .setPositiveButton("Concluído", null).show()
     }
 
+    private fun studioSnapshot(): String {
+        val root = JSONObject()
+            .put("fps", doc.fps)
+            .put("duration", doc.duration)
+            .put("currentFrame", doc.currentFrame)
+            .put("selectedTrack", doc.selectedTrack)
+            .put("selectedClipId", doc.selectedClipId)
+            .put("onion", doc.onion)
+            .put("nextId", doc.nextId)
+        val selected = JSONArray()
+        doc.selectedIds.forEach { selected.put(it) }
+        root.put("selectedIds", selected)
+
+        val tracks = JSONArray()
+        doc.tracks.forEach { track ->
+            val tj = JSONObject().put("id", track.id).put("name", track.name)
+                .put("visible", track.visible).put("locked", track.locked)
+            val clips = JSONArray()
+            track.clips.forEach { clip ->
+                val cj = JSONObject().put("id", clip.id).put("name", clip.name).put("kind", clip.kind.name)
+                    .put("start", clip.start).put("duration", clip.duration).put("text", clip.text)
+                    .put("baseX", clip.baseX).put("baseY", clip.baseY).put("baseScale", clip.baseScale)
+                    .put("baseRotation", clip.baseRotation).put("baseOpacity", clip.baseOpacity)
+                val frames = JSONObject()
+                clip.frames.forEach { (frame, strokes) ->
+                    val arr = JSONArray()
+                    strokes.forEach { stroke ->
+                        val pts = JSONArray()
+                        stroke.points.forEach { pts.put(JSONArray().put(it.x).put(it.y)) }
+                        arr.put(JSONObject().put("color", stroke.color).put("width", stroke.width).put("points", pts))
+                    }
+                    frames.put(frame.toString(), arr)
+                }
+                cj.put("frames", frames)
+                val keys = JSONArray()
+                clip.keys.forEach { key ->
+                    keys.put(JSONObject().put("frame", key.frame).put("x", key.x).put("y", key.y)
+                        .put("scale", key.scale).put("rotation", key.rotation).put("opacity", key.opacity))
+                }
+                cj.put("keys", keys)
+                clips.put(cj)
+            }
+            tj.put("clips", clips)
+            tracks.put(tj)
+        }
+        root.put("tracks", tracks)
+        return root.toString()
+    }
+
+    private fun commitStudioHistory() {
+        runCatching { Native.studioHistoryCommit(studioSnapshot()) }
+    }
+
+    private fun applyStudioHistory(snapshot: String?) {
+        if (snapshot == null) return
+        try {
+            val file = File(File(sourceProject.dir(this), "animation"), "clip_paint_studio.json")
+            file.parentFile?.mkdirs()
+            file.writeText(snapshot)
+            Native.animationClearAll()
+            load()
+            refresh()
+        } catch (e: Exception) {
+            toast("Não foi possível restaurar o estado: ${e.message}")
+        }
+    }
+
+    private fun undoAll() {
+        val snapshot = Native.studioHistoryUndo()
+        if (snapshot != null) {
+            applyStudioHistory(snapshot)
+            return
+        }
+        Native.undo()
+        Native.requestRender()
+        refresh()
+    }
+
+    private fun redoAll() {
+        val snapshot = Native.studioHistoryRedo()
+        if (snapshot != null) {
+            applyStudioHistory(snapshot)
+            return
+        }
+        Native.redo()
+        Native.requestRender()
+        refresh()
+    }
+
     private fun save(): Boolean {
         if (!saveNativeFrame()) {
             toast("Não foi possível guardar o desenho atual.")
             return false
         }
         return try {
-            val root = JSONObject().put("fps", doc.fps).put("duration", doc.duration).put("currentFrame", doc.currentFrame)
-            val tracks = JSONArray()
-            doc.tracks.forEach { track ->
-                val tj = JSONObject().put("id", track.id).put("name", track.name).put("visible", track.visible).put("locked", track.locked)
-                val clips = JSONArray()
-                track.clips.forEach { clip ->
-                    val cj = JSONObject().put("id", clip.id).put("name", clip.name).put("kind", clip.kind.name)
-                        .put("start", clip.start).put("duration", clip.duration).put("text", clip.text)
-                        .put("baseX", clip.baseX).put("baseY", clip.baseY).put("baseScale", clip.baseScale)
-                        .put("baseRotation", clip.baseRotation).put("baseOpacity", clip.baseOpacity)
-                    val frames = JSONObject()
-                    clip.frames.forEach { (frame, strokes) ->
-                        val arr = JSONArray()
-                        strokes.forEach { stroke ->
-                            val pts = JSONArray(); stroke.points.forEach { pts.put(JSONArray().put(it.x).put(it.y)) }
-                            arr.put(JSONObject().put("color", stroke.color).put("width", stroke.width).put("points", pts))
-                        }
-                        frames.put(frame.toString(), arr)
-                    }
-                    cj.put("frames", frames)
-                    val keys = JSONArray()
-                    clip.keys.forEach { keys.put(JSONObject().put("frame", it.frame).put("x", it.x).put("y", it.y).put("scale", it.scale).put("rotation", it.rotation).put("opacity", it.opacity)) }
-                    cj.put("keys", keys); clips.put(cj)
-                }
-                tj.put("clips", clips); tracks.put(tj)
-            }
-            root.put("tracks", tracks)
             val dir = File(sourceProject.dir(this), "animation").apply { mkdirs() }
-            File(dir, "clip_paint_studio.json").writeText(root.toString())
+            File(dir, "clip_paint_studio.json").writeText(studioSnapshot())
             true
         } catch (e: Exception) {
             toast("Erro ao guardar: ${e.message}")
@@ -653,6 +724,11 @@ class DreamsStudioActivity : Activity() {
             doc.fps = root.optInt("fps", 12).coerceIn(1, 60)
             doc.duration = root.optInt("duration", 96).coerceIn(1, 2000)
             doc.currentFrame = root.optInt("currentFrame", 0).coerceIn(0, doc.duration - 1)
+            doc.selectedTrack = 0
+            doc.selectedClipId = -1L
+            doc.selectedIds.clear()
+            doc.nextId = root.optLong("nextId", 2L).coerceAtLeast(2L)
+            doc.onion = root.optBoolean("onion", true)
             doc.tracks.clear()
             val tracks = root.optJSONArray("tracks") ?: JSONArray()
             for (i in 0 until tracks.length()) {
@@ -688,6 +764,10 @@ class DreamsStudioActivity : Activity() {
                 doc.tracks.add(track)
             }
             if (doc.tracks.isEmpty()) doc.tracks.add(StudioTrack(doc.nextId++, "Desenho 1"))
+            doc.selectedTrack = root.optInt("selectedTrack", 0).coerceIn(0, doc.tracks.lastIndex)
+            doc.selectedClipId = root.optLong("selectedClipId", -1L)
+            val selected = root.optJSONArray("selectedIds") ?: JSONArray()
+            for (i in 0 until selected.length()) doc.selectedIds.add(selected.optLong(i))
         } catch (_: Exception) { toast("Não foi possível abrir o projeto de animação") }
     }
     private fun btn(text: String, desc: String, run: () -> Unit) = TextView(this).apply {

@@ -5,6 +5,7 @@
 
 #include "core/Engine.h"
 #include "ui/BrushPreview.h"
+#include "animation/StudioHistory.h"
 
 using namespace ClipPaint;
 
@@ -455,4 +456,27 @@ JF(void, layerOp)(JNIEnv*, jclass, jint op, jint i, jfloat f) {
         }
     }
     Engine::get().requestRender();
+}
+
+// Timeline/clip history. The snapshot adapter serializes the Studio model,
+// while C++ owns the bounded undo/redo stacks and their lifetime.
+JF(void, studioHistoryReset)(JNIEnv* env, jclass, jstring state) {
+    StudioHistory::get().reset(toStd(env, state));
+}
+JF(jboolean, studioHistoryCommit)(JNIEnv* env, jclass, jstring state) {
+    return StudioHistory::get().commit(toStd(env, state)) ? JNI_TRUE : JNI_FALSE;
+}
+JF(jstring, studioHistoryUndo)(JNIEnv* env, jclass) {
+    std::string state;
+    return StudioHistory::get().undo(state) ? toJ(env, state) : nullptr;
+}
+JF(jstring, studioHistoryRedo)(JNIEnv* env, jclass) {
+    std::string state;
+    return StudioHistory::get().redo(state) ? toJ(env, state) : nullptr;
+}
+JF(jboolean, studioHistoryCanUndo)(JNIEnv*, jclass) {
+    return StudioHistory::get().canUndo() ? JNI_TRUE : JNI_FALSE;
+}
+JF(jboolean, studioHistoryCanRedo)(JNIEnv*, jclass) {
+    return StudioHistory::get().canRedo() ? JNI_TRUE : JNI_FALSE;
 }

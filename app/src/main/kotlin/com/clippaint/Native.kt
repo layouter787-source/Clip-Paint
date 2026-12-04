@@ -132,4 +132,12 @@ object Native {
     /** 0 nova, 1 duplicar, 2 apagar, 3 mesclar, 4 subir, 5 descer, 6 limpar, 7 selecionar, 8 visivel, 9 bloquear,
      *  10 bloquear alfa, 11 modo de mistura, 12 opacidade, 13 iniciar edicao de opacidade */
     @JvmStatic external fun layerOp(op: Int, index: Int, value: Float)
+
+    // ---- histórico nativo da timeline e dos clips ----
+    @JvmStatic external fun studioHistoryReset(snapshot: String)
+    @JvmStatic external fun studioHistoryCommit(snapshot: String): Boolean
+    @JvmStatic external fun studioHistoryUndo(): String?
+    @JvmStatic external fun studioHistoryRedo(): String?
+    @JvmStatic external fun studioHistoryCanUndo(): Boolean
+    @JvmStatic external fun studioHistoryCanRedo(): Boolean
 }
