@@ -10,13 +10,13 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_clippaint_Native_meshGenerateGrid
     Engine& e=Engine::get();bool ok;{std::lock_guard<std::mutex> g(e.mtx);ok=MeshRigEngine::get().generateGrid(l,t,r,b,spacing);if(ok)e.ed.doc.clearRedoHistory();}if(ok)e.requestRender();return ok?JNI_TRUE:JNI_FALSE;
 }
 extern "C" JNIEXPORT jboolean JNICALL Java_com_clippaint_Native_meshAddPoint(JNIEnv*,jclass,jfloat x,jfloat y){
-    Engine& e=Engine::get();bool ok;{std::lock_guard<std::mutex> g(e.mtx);ok=MeshRigEngine::get().addPoint(x,y);}if(ok)e.requestRender();return ok?JNI_TRUE:JNI_FALSE;
+    Engine& e=Engine::get();bool ok;{std::lock_guard<std::mutex> g(e.mtx);auto& m=MeshRigEngine::get();ok=m.addPoint(x,y);if(ok&&!m.isEditing())e.ed.doc.clearRedoHistory();}if(ok)e.requestRender();return ok?JNI_TRUE:JNI_FALSE;
 }
 extern "C" JNIEXPORT jboolean JNICALL Java_com_clippaint_Native_meshMoveVertex(JNIEnv*,jclass,jint i,jfloat x,jfloat y){
-    Engine& e=Engine::get();bool ok;{std::lock_guard<std::mutex> g(e.mtx);ok=MeshRigEngine::get().moveVertex(i,x,y);}if(ok)e.requestRender();return ok?JNI_TRUE:JNI_FALSE;
+    Engine& e=Engine::get();bool ok;{std::lock_guard<std::mutex> g(e.mtx);auto& m=MeshRigEngine::get();ok=m.moveVertex(i,x,y);if(ok&&!m.isEditing())e.ed.doc.clearRedoHistory();}if(ok)e.requestRender();return ok?JNI_TRUE:JNI_FALSE;
 }
 extern "C" JNIEXPORT jboolean JNICALL Java_com_clippaint_Native_meshSmudge(JNIEnv*,jclass,jfloat x,jfloat y,jfloat dx,jfloat dy,jfloat radius,jfloat strength){
-    Engine& e=Engine::get();bool ok;{std::lock_guard<std::mutex> g(e.mtx);ok=MeshRigEngine::get().smudge(x,y,dx,dy,radius,strength);}if(ok)e.requestRender();return ok?JNI_TRUE:JNI_FALSE;
+    Engine& e=Engine::get();bool ok;{std::lock_guard<std::mutex> g(e.mtx);auto& m=MeshRigEngine::get();ok=m.smudge(x,y,dx,dy,radius,strength);if(ok&&!m.isEditing())e.ed.doc.clearRedoHistory();}if(ok)e.requestRender();return ok?JNI_TRUE:JNI_FALSE;
 }
 extern "C" JNIEXPORT jfloatArray JNICALL Java_com_clippaint_Native_meshVertices(JNIEnv* env,jclass){
     Engine& e=Engine::get();MeshSnapshot s;{std::lock_guard<std::mutex> g(e.mtx);s=MeshRigEngine::get().snapshot();}
@@ -46,7 +46,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_clippaint_Native_meshCancelEdit(JNIEn
 }
 extern "C" JNIEXPORT jboolean JNICALL Java_com_clippaint_Native_meshBindToCurrentPose(JNIEnv*,jclass){
     Engine& e=Engine::get(); bool ok;
-    { std::lock_guard<std::mutex> g(e.mtx); ok=MeshRigEngine::get().bindToCurrentPose(); if(ok && !MeshRigEngine::get().commitEdit()){} }
+    { std::lock_guard<std::mutex> g(e.mtx); auto& m=MeshRigEngine::get(); ok=m.bindToCurrentPose(); if(ok&&!m.isEditing())e.ed.doc.clearRedoHistory(); }
     if(ok)e.requestRender(); return ok?JNI_TRUE:JNI_FALSE;
 }
 extern "C" JNIEXPORT jboolean JNICALL Java_com_clippaint_Native_meshSave(JNIEnv* env,jclass,jstring path){

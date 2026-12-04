@@ -121,6 +121,7 @@ bool MeshRigEngine::bindToCurrentPose() {
 }
 
 bool MeshRigEngine::undo() {
+    cancelEdit();
     if (undo_.empty()) return false;
     redo_.push_back(snapshot());
     const MeshSnapshot prior = std::move(undo_.back());
@@ -132,6 +133,7 @@ bool MeshRigEngine::undo() {
 }
 
 bool MeshRigEngine::redo() {
+    cancelEdit();
     if (redo_.empty()) return false;
     undo_.push_back(snapshot());
     const MeshSnapshot next = std::move(redo_.back());

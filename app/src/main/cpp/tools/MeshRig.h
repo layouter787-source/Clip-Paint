@@ -26,7 +26,7 @@ public:
     void beginEdit();
     bool commitEdit();
     void cancelEdit();
-    bool clearUndoable();
+    bool isEditing() const { return transactionActive_; }
     bool bindToCurrentPose();
     bool undo();
     bool redo();
