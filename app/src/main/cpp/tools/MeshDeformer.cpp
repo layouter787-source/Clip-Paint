@@ -32,16 +32,21 @@ bool activeLayerPixelBounds(const Document& doc, RectI& bounds) {
     bounds = RectI();
     if (doc.state.active < 0 || doc.state.active >= doc.layerCount()) return false;
     const Layer& layer = doc.activeLayer();
-    RectI tiles;
-    if (!doc.layerBounds(layer, tiles)) return false;
     int minX = doc.width(), minY = doc.height(), maxX = -1, maxY = -1;
-    uint8_t pixel[4];
-    for (int y = tiles.y0; y < tiles.y1; ++y) {
-        for (int x = tiles.x0; x < tiles.x1; ++x) {
-            doc.getPixel(layer, x, y, pixel);
-            if (pixel[3] == 0) continue;
-            minX = std::min(minX, x); minY = std::min(minY, y);
-            maxX = std::max(maxX, x); maxY = std::max(maxY, y);
+    for (int ty = 0; ty < doc.tilesY(); ++ty) {
+        for (int tx = 0; tx < doc.tilesX(); ++tx) {
+            const Tile* tile = doc.readTile(layer, tx, ty);
+            if (!tile) continue;
+            const int tileW = std::min(TILE, doc.width() - tx * TILE);
+            const int tileH = std::min(TILE, doc.height() - ty * TILE);
+            for (int ly = 0; ly < tileH; ++ly) {
+                for (int lx = 0; lx < tileW; ++lx) {
+                    if (tile->px[(ly * TILE + lx) * 4 + 3] == 0) continue;
+                    const int x = tx * TILE + lx, y = ty * TILE + ly;
+                    minX = std::min(minX, x); minY = std::min(minY, y);
+                    maxX = std::max(maxX, x); maxY = std::max(maxY, y);
+                }
+            }
         }
     }
     if (maxX < minX || maxY < minY) return false;
