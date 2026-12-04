@@ -4,6 +4,8 @@
 
 #include "../core/Common.h"
 
+#include <unordered_set>
+
 namespace ClipPaint {
 
 constexpr int TILE = 64;
@@ -15,6 +17,11 @@ struct Tile {
     uint32_t version = 0;
 };
 using TilePtr = std::shared_ptr<Tile>;
+
+struct DirtyTile {
+    uint32_t layerId = 0;
+    uint32_t index = 0;
+};
 
 enum class Blend : uint8_t { Normal, Multiply, Screen, Overlay, Darken, Lighten, Add, Count };
 const char* blendName(Blend b);
@@ -81,8 +88,9 @@ public:
     const Tile* readTile(const Layer& l, int tx, int ty) const {
         return l.tiles[(size_t)ty * tx_ + tx].get();
     }
-    // Aloca / clona (copy-on-write) e incrementa a versao.
+    // Aloca/clona o tile, incrementa a versao e regista-o para sincronizacao GPU.
     Tile* writableTile(Layer& l, int tx, int ty);
+    std::vector<DirtyTile> takeDirtyTiles();
 
     // --- camadas ---
     int addLayer(const std::string& name = "");
@@ -154,6 +162,8 @@ private:
     int w_ = 0, h_ = 0, tx_ = 0, ty_ = 0;
     uint32_t nextLayerId_ = 1;
     std::vector<Snapshot> undo_, redo_;
+    std::vector<DirtyTile> dirtyTiles_;
+    std::unordered_set<uint64_t> dirtyTileKeys_;
     void trimHistory();
 };
 
