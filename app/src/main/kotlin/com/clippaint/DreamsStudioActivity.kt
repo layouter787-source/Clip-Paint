@@ -116,6 +116,21 @@ class DreamsStudioActivity : Activity() {
     private lateinit var meshOverlay: MeshOverlayView
     private var meshTargetKey = ""
     private var meshVisible = false
+
+    // Estado transitório de gestos de pose. A pose só entra no histórico quando o gesto termina.
+    private var poseGestureActive = false
+    private var poseGestureChanged = false
+    private var poseGestureMulti = false
+    private var poseGestureClipId = -1L
+    private var poseGestureFrame = 0
+    private var poseGestureStartPose: StudioPose? = null
+    private var poseGestureOriginalPose: StudioPose? = null
+    private var poseGestureCurrentPose: StudioPose? = null
+    private var poseGestureAnchorX = 0f
+    private var poseGestureAnchorY = 0f
+    private var poseGestureStartSpan = 1f
+    private var poseGestureStartAngle = 0f
+
     private val handler = Handler(Looper.getMainLooper())
     private var playbackTickNanos = 0L
     private val playback = object : Runnable {
@@ -192,6 +207,7 @@ class DreamsStudioActivity : Activity() {
         }
         drawingCanvas = CanvasView(this).apply {
             onTouchStart = { if (playing) togglePlayback() }
+            animationTouchInterceptor = { event -> handlePoseGesture(event) }
             setBackgroundColor(Color.TRANSPARENT)
         }
         stage.addView(drawingCanvas, FrameLayout.LayoutParams(-1, -1))
@@ -316,7 +332,13 @@ class DreamsStudioActivity : Activity() {
                 StudioMode.PERFORM -> R.drawable.ic_finger
                 StudioMode.KEYFRAME -> R.drawable.ic_star
             }
-            val b = iconBtn(icon, "Modo ${m.title}") { mode = m; refresh() }
+            val b = iconBtn(icon, "Modo ${m.title}") {
+                mode = m
+                refresh()
+                if (m != StudioMode.COMPOSE) {
+                    toast("Arrasta para mover; usa dois dedos para escala e rotação. Solta para gravar o quadro-chave.")
+                }
+            }
             modeButtons[m] = b
             modes.addView(b, LinearLayout.LayoutParams(dp(48), dp(38)).apply {
                 setMargins(dp(5), 0, dp(5), 0)
@@ -575,6 +597,158 @@ class DreamsStudioActivity : Activity() {
         Native.setColor(brushColor)
         Native.setBrushValue(false, 0, brushSize)
         if (sourceChanged) Native.requestRender()
+    }
+
+    private fun posePoint(ev: MotionEvent, index: Int): Pair<Float, Float>? {
+        val p = runCatching { Native.screenToDoc(ev.getX(index), ev.getY(index)) }.getOrNull()
+        return if (p != null && p.size >= 2 && p[0].isFinite() && p[1].isFinite()) Pair(p[0], p[1]) else null
+    }
+
+    private fun beginMultiPoseGesture(ev: MotionEvent, first: Int, second: Int) {
+        val a = posePoint(ev, first) ?: return
+        val b = posePoint(ev, second) ?: return
+        poseGestureStartPose = poseGestureCurrentPose
+        poseGestureAnchorX = (a.first + b.first) * 0.5f
+        poseGestureAnchorY = (a.second + b.second) * 0.5f
+        val dx = b.first - a.first
+        val dy = b.second - a.second
+        poseGestureStartSpan = max(0.001f, sqrt(dx * dx + dy * dy))
+        poseGestureStartAngle = atan2(dy, dx)
+        poseGestureMulti = true
+    }
+
+    private fun handlePoseGesture(ev: MotionEvent): Boolean {
+        if (mode == StudioMode.COMPOSE) return false
+
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val clip = doc.selectedClip ?: return false
+                if (doc.currentFrame < clip.start || doc.currentFrame >= clip.start + clip.duration) return false
+                val point = posePoint(ev, 0) ?: return false
+                val pose = clip.poseAt(doc.localFrame(clip))
+                poseGestureActive = true
+                poseGestureChanged = false
+                poseGestureMulti = false
+                poseGestureClipId = clip.id
+                poseGestureFrame = doc.localFrame(clip)
+                poseGestureStartPose = pose
+                poseGestureOriginalPose = pose
+                poseGestureCurrentPose = pose
+                poseGestureAnchorX = point.first
+                poseGestureAnchorY = point.second
+                return true
+            }
+
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (!poseGestureActive) return false
+                if (ev.pointerCount >= 2) beginMultiPoseGesture(ev, 0, 1)
+                return true
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                if (!poseGestureActive) return false
+                val start = poseGestureStartPose ?: return true
+                val current = poseGestureCurrentPose ?: start
+                val w = max(1, Native.docWidth()).toFloat()
+                val h = max(1, Native.docHeight()).toFloat()
+                val next = if (poseGestureMulti && ev.pointerCount >= 2) {
+                    val a = posePoint(ev, 0) ?: return true
+                    val b = posePoint(ev, 1) ?: return true
+                    val cx = (a.first + b.first) * 0.5f
+                    val cy = (a.second + b.second) * 0.5f
+                    val dx = b.first - a.first
+                    val dy = b.second - a.second
+                    val span = max(0.001f, sqrt(dx * dx + dy * dy))
+                    val angle = atan2(dy, dx)
+                    var angleDelta = angle - poseGestureStartAngle
+                    val twoPi = (2.0 * PI).toFloat()
+                    val pi = PI.toFloat()
+                    while (angleDelta > pi) angleDelta -= twoPi
+                    while (angleDelta < -pi) angleDelta += twoPi
+                    StudioPose(
+                        (start.x + (cx - poseGestureAnchorX) / w).coerceIn(-4f, 4f),
+                        (start.y + (cy - poseGestureAnchorY) / h).coerceIn(-4f, 4f),
+                        (start.scale * span / poseGestureStartSpan).coerceIn(0.02f, 20f),
+                        start.rotation + angleDelta * 180f / pi,
+                        start.opacity
+                    )
+                } else {
+                    val point = posePoint(ev, 0) ?: return true
+                    StudioPose(
+                        (start.x + (point.first - poseGestureAnchorX) / w).coerceIn(-4f, 4f),
+                        (start.y + (point.second - poseGestureAnchorY) / h).coerceIn(-4f, 4f),
+                        start.scale, start.rotation, start.opacity
+                    )
+                }
+                val changed = abs(next.x - current.x) > 0.00001f ||
+                    abs(next.y - current.y) > 0.00001f ||
+                    abs(next.scale - current.scale) > 0.0001f ||
+                    abs(next.rotation - current.rotation) > 0.01f
+                if (changed) {
+                    poseGestureChanged = true
+                    poseGestureCurrentPose = next
+                    Native.setAnimationPose(next.x, next.y, next.scale, next.rotation, next.opacity)
+                }
+                return true
+            }
+
+            MotionEvent.ACTION_POINTER_UP -> {
+                if (!poseGestureActive) return false
+                val remaining = (0 until ev.pointerCount).filter { it != ev.actionIndex }
+                when {
+                    remaining.size >= 2 -> beginMultiPoseGesture(ev, remaining[0], remaining[1])
+                    remaining.size == 1 -> {
+                        val point = posePoint(ev, remaining[0])
+                        if (point != null) {
+                            poseGestureStartPose = poseGestureCurrentPose
+                            poseGestureAnchorX = point.first
+                            poseGestureAnchorY = point.second
+                            poseGestureMulti = false
+                        }
+                    }
+                }
+                return true
+            }
+
+            MotionEvent.ACTION_UP -> {
+                if (!poseGestureActive) return false
+                finishPoseGesture(commit = true)
+                return true
+            }
+
+            MotionEvent.ACTION_CANCEL -> {
+                if (!poseGestureActive) return false
+                finishPoseGesture(commit = false)
+                return true
+            }
+        }
+        return poseGestureActive
+    }
+
+    private fun finishPoseGesture(commit: Boolean) {
+        val clip = doc.tracks.asSequence().flatMap { it.clips.asSequence() }
+            .firstOrNull { it.id == poseGestureClipId }
+        val pose = poseGestureCurrentPose
+        val original = poseGestureOriginalPose
+        val changed = commit && poseGestureChanged && clip != null && pose != null && original != null &&
+            (abs(pose.x - original.x) > 0.00001f || abs(pose.y - original.y) > 0.00001f ||
+                abs(pose.scale - original.scale) > 0.0001f || abs(pose.rotation - original.rotation) > 0.01f ||
+                abs(pose.opacity - original.opacity) > 0.0001f)
+
+        if (changed && clip != null && pose != null) {
+            clip.setKey(StudioKey(poseGestureFrame, pose.x, pose.y, pose.scale, pose.rotation, pose.opacity))
+            commitStudioHistory()
+        }
+
+        poseGestureActive = false
+        poseGestureChanged = false
+        poseGestureMulti = false
+        poseGestureClipId = -1L
+        poseGestureStartPose = null
+        poseGestureOriginalPose = null
+        poseGestureCurrentPose = null
+        if (!commit) syncNativeAnimationPose()
+        refresh()
     }
 
     private fun syncNativeAnimationPose() {
