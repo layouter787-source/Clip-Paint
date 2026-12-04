@@ -297,7 +297,7 @@ class DreamsStudioActivity : Activity() {
             val b = TextView(this).apply {
                 text = when (m) {
                     StudioMode.COMPOSE -> "✎  Compose"
-                    StudioMode.PERFORM -> "手  Perform"
+                    StudioMode.PERFORM -> "▶  Perform"
                     StudioMode.KEYFRAME -> "◇  Keyframe"
                 }
                 gravity = Gravity.CENTER
