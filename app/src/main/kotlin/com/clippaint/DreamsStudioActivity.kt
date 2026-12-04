@@ -64,7 +64,7 @@ private class StudioDocument {
     val selectedIds = mutableSetOf<Long>()
     val selectedClip: StudioClip? get() = tracks.flatMap { it.clips }.firstOrNull { it.id == selectedClipId }
     val activeTrack: StudioTrack get() = tracks.getOrNull(selectedTrack) ?: tracks.first()
-    fun addTrack() { tracks.add(0, StudioTrack(nextId++, "Faixa ${tracks.size + 1}")); selectedTrack = 0 }
+    fun addTrack() { tracks.add(0, StudioTrack(nextId++, "Faixa ${tracks.size + 1}")); selectedTrack = 0; selectedClipId = -1L }
     fun addClip(kind: ClipKind) {
         val clip = StudioClip(nextId++, when (kind) { ClipKind.FLIPBOOK -> "Flipbook"; ClipKind.DRAWING -> "Desenho"; ClipKind.TEXT -> "Texto" }, kind, currentFrame, if (kind == ClipKind.FLIPBOOK) 24 else duration - currentFrame)
         activeTrack.clips.add(clip); selectedClipId = clip.id
@@ -144,6 +144,9 @@ class DreamsStudioActivity : Activity() {
         timelineHead.addView(btn("＋ Faixa", "Adicionar faixa") { doc.addTrack(); refresh() }, lp(72, 32))
         timelineHead.addView(btn("−", "Remover faixa selecionada") { removeTrack(); refresh() }, lp(36, 32))
         timelineHead.addView(btn(if (playing) "Ⅱ" else "▶", "Reproduzir ou pausar") { togglePlayback() }, lp(40, 32))
+        timelineHead.addView(btn("＋ Frame", "Adicionar frame ao flipbook") { addFrame() }, lp(68, 32))
+        timelineHead.addView(btn("Duplicar", "Duplicar frame atual") { duplicateFrame() }, lp(62, 32))
+        timelineHead.addView(btn("−", "Eliminar frame atual") { deleteFrame() }, lp(34, 32))
         timelineHead.addView(btn("‹", "Frame anterior") { doc.currentFrame = (doc.currentFrame - 1).coerceAtLeast(0); refresh() }, lp(34, 32))
         timelineHead.addView(btn("›", "Próximo frame") { doc.currentFrame = (doc.currentFrame + 1).coerceAtMost(doc.duration - 1); refresh() }, lp(34, 32))
         root.addView(timelineHead)
@@ -194,6 +197,46 @@ class DreamsStudioActivity : Activity() {
         val removed = doc.tracks.removeAt(doc.selectedTrack.coerceIn(0, doc.tracks.lastIndex))
         if (removed.clips.any { it.id == doc.selectedClipId }) doc.selectedClipId = -1L
         doc.selectedTrack = doc.selectedTrack.coerceAtMost(doc.tracks.lastIndex)
+    }
+    private fun addFrame() {
+        val clip = doc.selectedClip
+        if (clip == null || clip.kind != ClipKind.FLIPBOOK) { toast("Seleciona um Flipbook"); return }
+        val insert = doc.localFrame(clip) + 1
+        clip.frames.toList().sortedByDescending { it.first }.forEach { (index, strokes) ->
+            if (index >= insert) { clip.frames.remove(index); clip.frames[index + 1] = strokes }
+        }
+        clip.duration += 1
+        doc.duration = max(doc.duration, clip.start + clip.duration)
+        doc.currentFrame = clip.start + insert
+        refresh()
+    }
+    private fun duplicateFrame() {
+        val clip = doc.selectedClip
+        if (clip == null || clip.kind != ClipKind.FLIPBOOK) { toast("Seleciona um Flipbook"); return }
+        val local = doc.localFrame(clip)
+        val copy = clip.frames[local]?.map { StudioStroke(it.color, it.width, it.points.toMutableList()) }?.toMutableList() ?: mutableListOf()
+        val insert = local + 1
+        clip.frames.toList().sortedByDescending { it.first }.forEach { (index, strokes) ->
+            if (index >= insert) { clip.frames.remove(index); clip.frames[index + 1] = strokes }
+        }
+        clip.frames[insert] = copy
+        clip.duration += 1
+        doc.duration = max(doc.duration, clip.start + clip.duration)
+        doc.currentFrame = clip.start + insert
+        refresh()
+    }
+    private fun deleteFrame() {
+        val clip = doc.selectedClip
+        if (clip == null || clip.kind != ClipKind.FLIPBOOK) { toast("Seleciona um Flipbook"); return }
+        if (clip.duration <= 1) { toast("O Flipbook precisa de pelo menos um frame"); return }
+        val local = doc.localFrame(clip)
+        clip.frames.remove(local)
+        clip.frames.toList().sortedBy { it.first }.forEach { (index, strokes) ->
+            if (index > local) { clip.frames.remove(index); clip.frames[index - 1] = strokes }
+        }
+        clip.duration -= 1
+        doc.currentFrame = (clip.start + local - 1).coerceAtLeast(clip.start)
+        refresh()
     }
     private fun addKeyframe() {
         val clip = doc.selectedClip ?: run { toast("Seleciona um conteúdo na timeline"); return }
