@@ -104,7 +104,6 @@ class DreamsStudioActivity : Activity() {
         EditorActivity.ensureNative(this)
         load()
         buildUi()
-        openNativeFrame(doc.currentFrame)
     }
 
     private fun buildUi() {
@@ -274,7 +273,14 @@ class DreamsStudioActivity : Activity() {
 
     private fun saveNativeFrame() {
         if (nativeFrame < 0 || !::sourceProject.isInitialized) return
-        runCatching { Native.saveProject(nativeFrameFile(nativeFrame).absolutePath) }
+        runCatching {
+            Native.saveProject(nativeFrameFile(nativeFrame).absolutePath)
+            if (nativeFrame == 0) {
+                Native.saveThumbnail(sourceProject.thumb(this).absolutePath, 512)
+                sourceProject.modified = System.currentTimeMillis()
+                ProjectStore.save(this, sourceProject)
+            }
+        }
     }
 
     private fun openNativeFrame(frame: Int) {
