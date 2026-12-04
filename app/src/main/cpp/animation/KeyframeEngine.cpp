@@ -1,0 +1,83 @@
+#include "KeyframeEngine.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace ClipPaint {
+namespace {
+
+bool finitePose(const AnimationPose& p) {
+    return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.scale) &&
+           std::isfinite(p.rotation) && std::isfinite(p.opacity);
+}
+
+float lerp(float a, float b, float t) {
+    return a + (b - a) * t;
+}
+
+float shortestRotation(float from, float to) {
+    float delta = std::fmod(to - from, 360.0f);
+    if (delta > 180.0f) delta -= 360.0f;
+    if (delta < -180.0f) delta += 360.0f;
+    return delta;
+}
+
+} // namespace
+
+KeyframeEngine& KeyframeEngine::get() {
+    static KeyframeEngine engine;
+    return engine;
+}
+
+void KeyframeEngine::clearAll() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    clips_.clear();
+}
+
+void KeyframeEngine::clearClip(int64_t clipId) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    clips_.erase(clipId);
+}
+
+void KeyframeEngine::setKeyframe(int64_t clipId, int frame, const AnimationPose& pose) {
+    if (frame < 0 || !finitePose(pose)) return;
+    std::lock_guard<std::mutex> lock(mutex_);
+    clips_[clipId][frame] = pose;
+}
+
+void KeyframeEngine::removeKeyframe(int64_t clipId, int frame) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = clips_.find(clipId);
+    if (it == clips_.end()) return;
+    it->second.erase(frame);
+    if (it->second.empty()) clips_.erase(it);
+}
+
+AnimationPose KeyframeEngine::evaluate(int64_t clipId, int frame, const AnimationPose& base) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto clipIt = clips_.find(clipId);
+    if (clipIt == clips_.end() || clipIt->second.empty()) return base;
+
+    const auto& keys = clipIt->second;
+    const auto after = keys.lower_bound(frame);
+    if (after == keys.begin()) return after->second;
+    if (after == keys.end()) return std::prev(keys.end())->second;
+    if (after->first == frame) return after->second;
+
+    const auto before = std::prev(after);
+    const int span = after->first - before->first;
+    if (span <= 0) return before->second;
+    const float t = std::clamp(static_cast<float>(frame - before->first) / static_cast<float>(span), 0.0f, 1.0f);
+
+    const AnimationPose& a = before->second;
+    const AnimationPose& b = after->second;
+    AnimationPose out;
+    out.x = lerp(a.x, b.x, t);
+    out.y = lerp(a.y, b.y, t);
+    out.scale = lerp(a.scale, b.scale, t);
+    out.rotation = a.rotation + shortestRotation(a.rotation, b.rotation) * t;
+    out.opacity = std::clamp(lerp(a.opacity, b.opacity, t), 0.0f, 1.0f);
+    return out;
+}
+
+} // namespace ClipPaint
