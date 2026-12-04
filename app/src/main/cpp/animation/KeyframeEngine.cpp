@@ -40,26 +40,37 @@ void KeyframeEngine::clearClip(int64_t clipId) {
     clips_.erase(clipId);
 }
 
+void KeyframeEngine::setBasePose(int64_t clipId, const AnimationPose& pose) {
+    if (!finitePose(pose)) return;
+    std::lock_guard<std::mutex> lock(mutex_);
+    clips_[clipId].base = pose;
+}
+
 void KeyframeEngine::setKeyframe(int64_t clipId, int frame, const AnimationPose& pose) {
     if (frame < 0 || !finitePose(pose)) return;
     std::lock_guard<std::mutex> lock(mutex_);
-    clips_[clipId][frame] = pose;
+    clips_[clipId].keys[frame] = pose;
 }
 
 void KeyframeEngine::removeKeyframe(int64_t clipId, int frame) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = clips_.find(clipId);
     if (it == clips_.end()) return;
-    it->second.erase(frame);
-    if (it->second.empty()) clips_.erase(it);
+    it->second.keys.erase(frame);
+    if (it->second.keys.empty() && it->second.base.x == 0.0f && it->second.base.y == 0.0f &&
+        it->second.base.scale == 1.0f && it->second.base.rotation == 0.0f && it->second.base.opacity == 1.0f) {
+        clips_.erase(it);
+    }
 }
 
-AnimationPose KeyframeEngine::evaluate(int64_t clipId, int frame, const AnimationPose& base) const {
+AnimationPose KeyframeEngine::evaluate(int64_t clipId, int frame) const {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto clipIt = clips_.find(clipId);
-    if (clipIt == clips_.end() || clipIt->second.empty()) return base;
+    if (clipIt == clips_.end()) return AnimationPose{};
 
-    const auto& keys = clipIt->second;
+    const AnimationPose& base = clipIt->second.base;
+    const auto& keys = clipIt->second.keys;
+    if (keys.empty()) return base;
     const auto after = keys.lower_bound(frame);
     if (after == keys.begin()) return after->second;
     if (after == keys.end()) return std::prev(keys.end())->second;
