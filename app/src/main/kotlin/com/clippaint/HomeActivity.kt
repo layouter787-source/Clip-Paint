@@ -58,7 +58,7 @@ class HomeActivity : Activity() {
         content.addView(header())
         content.addView(heroCard())
         val projects = ProjectStore.list(this)
-        val title = label(this, "Projetos recentes", 18f, T.TEXT, true)
+        val title = label(this, "Projetos", 18f, T.TEXT, true)
         val tp = lp(MATCH, WRAP)
         tp.topMargin = dp(28f)
         tp.bottomMargin = dp(12f)
@@ -99,7 +99,7 @@ class HomeActivity : Activity() {
         val col = LinearLayout(this)
         col.orientation = LinearLayout.VERTICAL
         col.addView(label(this, "Clip Paint", 26f, T.TEXT, true))
-        val sub = label(this, "Estúdio de desenho", 13f, T.DIM)
+        val sub = label(this, "Desenho e animação", 13f, T.DIM)
         col.addView(sub, lp(WRAP, WRAP).also { it.topMargin = dp(3f) })
         val cp = lp(0, WRAP)
         cp.weight = 1f
