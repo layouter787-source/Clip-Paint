@@ -84,6 +84,7 @@ class DreamsStudioActivity : Activity() {
     private val modeButtons = mutableMapOf<StudioMode, TextView>()
     private var mode = StudioMode.COMPOSE
     private var tool = StudioTool.DRAW
+    private var panMode = false
     private var playing = false
     private var brushColor = Color.BLACK
     private var brushSize = 4f
@@ -139,6 +140,11 @@ class DreamsStudioActivity : Activity() {
         tools.addView(btn("Pincel", "Desenhar no canvas original") { tool = StudioTool.DRAW; Native.setTool(0); refresh() }, lp(62, 38))
         tools.addView(btn("Apagar", "Borracha") { tool = StudioTool.ERASE; Native.setTool(1); refresh() }, lp(62, 38))
         tools.addView(btn("Mover", "Selecionar e mover conteúdo") { tool = StudioTool.SELECT; Native.setTool(3); refresh() }, lp(58, 38))
+        tools.addView(btn(if (panMode) "Pan ✓" else "Pan", "Alternar deslocamento com um dedo; a caneta continua a desenhar") {
+            panMode = !panMode
+            Native.setFlag(2, !panMode)
+            refresh()
+        }, lp(52, 38))
         tools.addView(btn("Cor", "Alterar cor") { cycleColor(); refresh() }, lp(44, 38))
         tools.addView(btn("Tamanho", "Alterar tamanho do pincel") { brushSize = if (brushSize < 5f) 8f else if (brushSize < 10f) 14f else 4f; refresh() }, lp(66, 38))
         tools.addView(btn("Malha", "Ferramentas de malha triangular e deformação") { showMeshMenu() }, lp(58, 38))
