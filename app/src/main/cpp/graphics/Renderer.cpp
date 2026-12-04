@@ -1,5 +1,6 @@
 #include "Gfx.h"
 
+#include <algorithm>
 #include <android/log.h>
 
 #define RLOGI(...) __android_log_print(ANDROID_LOG_INFO, "ClipPaint-Renderer", __VA_ARGS__)
