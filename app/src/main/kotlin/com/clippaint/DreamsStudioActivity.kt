@@ -1,0 +1,471 @@
+package com.clippaint
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
+import android.graphics.*
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.widget.*
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import kotlin.math.*
+
+private enum class StudioMode(val title: String) { COMPOSE("Compor"), PERFORM("Executar"), KEYFRAME("Quadro-chave") }
+private enum class StudioTool { DRAW, ERASE, SELECT }
+private enum class ClipKind { DRAWING, FLIPBOOK, TEXT }
+private data class StudioPoint(val x: Float, val y: Float)
+private data class StudioStroke(val color: Int, val width: Float, val points: MutableList<StudioPoint> = mutableListOf())
+private data class StudioKey(val frame: Int, val x: Float, val y: Float, val scale: Float, val rotation: Float, val opacity: Float)
+private data class StudioPose(val x: Float, val y: Float, val scale: Float, val rotation: Float, val opacity: Float)
+private data class StudioClip(
+    val id: Long, var name: String, var kind: ClipKind, var start: Int = 0, var duration: Int = 24,
+    var text: String = "", var baseX: Float = 0f, var baseY: Float = 0f,
+    var baseScale: Float = 1f, var baseRotation: Float = 0f, var baseOpacity: Float = 1f,
+    val frames: MutableMap<Int, MutableList<StudioStroke>> = mutableMapOf(),
+    val keys: MutableList<StudioKey> = mutableListOf()
+) {
+    fun poseAt(frame: Int): StudioPose {
+        if (keys.isEmpty()) return StudioPose(baseX, baseY, baseScale, baseRotation, baseOpacity)
+        val before = keys.filter { it.frame <= frame }.maxByOrNull { it.frame }
+        val after = keys.filter { it.frame >= frame }.minByOrNull { it.frame }
+        if (before == null) return after!!.pose()
+        if (after == null) return before.pose()
+        if (before.frame == after.frame) return before.pose()
+        val t = ((frame - before.frame).toFloat() / (after.frame - before.frame)).coerceIn(0f, 1f)
+        var delta = (after.rotation - before.rotation) % 360f
+        if (delta > 180f) delta -= 360f
+        if (delta < -180f) delta += 360f
+        return StudioPose(
+            lerp(before.x, after.x, t), lerp(before.y, after.y, t),
+            lerp(before.scale, after.scale, t), before.rotation + delta * t,
+            lerp(before.opacity, after.opacity, t)
+        )
+    }
+    private fun StudioKey.pose() = StudioPose(x, y, scale, rotation, opacity)
+    private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
+}
+private data class StudioTrack(val id: Long, var name: String, var visible: Boolean = true, var locked: Boolean = false, val clips: MutableList<StudioClip> = mutableListOf())
+private class StudioDocument {
+    val tracks = mutableListOf(StudioTrack(1L, "Desenho 1"))
+    var currentFrame = 0
+    var fps = 12
+    var duration = 96
+    var selectedTrack = 0
+    var selectedClipId = -1L
+    var onion = true
+    var nextId = 2L
+    val selectedIds = mutableSetOf<Long>()
+    val selectedClip: StudioClip? get() = tracks.flatMap { it.clips }.firstOrNull { it.id == selectedClipId }
+    val activeTrack: StudioTrack get() = tracks.getOrNull(selectedTrack) ?: tracks.first()
+    fun addTrack() { tracks.add(0, StudioTrack(nextId++, "Faixa ${tracks.size + 1}")); selectedTrack = 0 }
+    fun addClip(kind: ClipKind) {
+        val clip = StudioClip(nextId++, when (kind) { ClipKind.FLIPBOOK -> "Flipbook"; ClipKind.DRAWING -> "Desenho"; ClipKind.TEXT -> "Texto" }, kind, currentFrame, if (kind == ClipKind.FLIPBOOK) 24 else duration - currentFrame)
+        activeTrack.clips.add(clip); selectedClipId = clip.id
+    }
+    fun localFrame(clip: StudioClip) = (currentFrame - clip.start).coerceIn(0, max(0, clip.duration - 1))
+}
+
+class DreamsStudioActivity : Activity() {
+    private val doc = StudioDocument()
+    private lateinit var stage: StudioStage
+    private lateinit var timeline: StudioTimeline
+    private lateinit var timelineScroll: HorizontalScrollView
+    private lateinit var status: TextView
+    private val modeButtons = mutableMapOf<StudioMode, TextView>()
+    private var mode = StudioMode.COMPOSE
+    private var tool = StudioTool.DRAW
+    private var playing = false
+    private var brushColor = Color.BLACK
+    private var brushSize = 4f
+    private val handler = Handler(Looper.getMainLooper())
+    private val playback = object : Runnable {
+        override fun run() {
+            if (!playing) return
+            doc.currentFrame = (doc.currentFrame + 1) % doc.duration.coerceAtLeast(1)
+            refresh()
+            handler.postDelayed(this, (1000L / doc.fps).coerceAtLeast(16L))
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        load()
+        buildUi()
+    }
+
+    private fun buildUi() {
+        window.statusBarColor = Color.rgb(28, 29, 30)
+        window.navigationBarColor = Color.rgb(28, 29, 30)
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.rgb(28, 29, 30)) }
+        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(5), dp(10), dp(5)); setBackgroundColor(Color.rgb(35, 36, 37)) }
+        top.addView(btn("‹", "Voltar") { finish() }, lp(42, 42))
+        val heading = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+        heading.addView(label("CLIP PAINT", 11f, Color.WHITE, true))
+        heading.addView(label("STUDIO", 9f, Color.rgb(165, 167, 169), true))
+        top.addView(heading, LinearLayout.LayoutParams(0, dp(42), 1f))
+        top.addView(btn("Guardar", "Guardar projeto") { save(); toast("Projeto guardado") }, lp(68, 42))
+        root.addView(top)
+
+        stage = StudioStage(this, doc)
+        root.addView(stage, LinearLayout.LayoutParams(-1, 0, 1f))
+        status = label("", 10f, Color.rgb(175, 177, 178))
+        status.setPadding(dp(12), dp(5), dp(12), dp(5))
+        root.addView(status)
+
+        val tools = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(7), dp(4), dp(7), dp(4)); setBackgroundColor(Color.rgb(35, 36, 37)) }
+        tools.addView(btn("Pincel", "Desenhar") { tool = StudioTool.DRAW; ensureClip(); refresh() }, lp(62, 38))
+        tools.addView(btn("Apagar", "Borracha") { tool = StudioTool.ERASE; refresh() }, lp(62, 38))
+        tools.addView(btn("Mover", "Selecionar e mover conteúdo") { tool = StudioTool.SELECT; refresh() }, lp(58, 38))
+        tools.addView(btn("Cor", "Alterar cor") { cycleColor(); refresh() }, lp(44, 38))
+        tools.addView(btn("Tamanho", "Alterar tamanho do pincel") { brushSize = if (brushSize < 5f) 8f else if (brushSize < 10f) 14f else 4f; refresh() }, lp(66, 38))
+        tools.addView(btn(if (doc.onion) "Onion ✓" else "Onion", "Alternar desenhos fantasma") { doc.onion = !doc.onion; refresh() }, lp(72, 38))
+        tools.addView(btn("＋", "Adicionar conteúdo") { showCreateMenu() }, lp(42, 38))
+        tools.addView(btn("Key", "Criar quadro-chave") { addKeyframe() }, lp(48, 38))
+        tools.addView(btn("FPS ${doc.fps}", "Alterar quadros por segundo") { doc.fps = when (doc.fps) { 8 -> 12; 12 -> 24; else -> 8 }; refresh() }, lp(58, 38))
+        root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(tools) })
+
+        val modes = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(dp(8), dp(5), dp(8), dp(5)); setBackgroundColor(Color.rgb(39, 40, 41)) }
+        StudioMode.values().forEach { m ->
+            val b = btn(m.title, "Modo ${m.title}") { mode = m; refresh() }
+            modeButtons[m] = b
+            modes.addView(b, LinearLayout.LayoutParams(0, dp(38), 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
+        }
+        root.addView(modes)
+
+        val timelineHead = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(3), dp(10), dp(3)); setBackgroundColor(Color.rgb(35, 36, 37)) }
+        timelineHead.addView(label("TIMELINE", 10f, Color.rgb(205, 206, 207), true), LinearLayout.LayoutParams(0, dp(32), 1f))
+        timelineHead.addView(btn("＋ Faixa", "Adicionar faixa") { doc.addTrack(); refresh() }, lp(72, 32))
+        timelineHead.addView(btn("−", "Remover faixa selecionada") { removeTrack(); refresh() }, lp(36, 32))
+        timelineHead.addView(btn(if (playing) "Ⅱ" else "▶", "Reproduzir ou pausar") { togglePlayback() }, lp(40, 32))
+        timelineHead.addView(btn("‹", "Frame anterior") { doc.currentFrame = (doc.currentFrame - 1).coerceAtLeast(0); refresh() }, lp(34, 32))
+        timelineHead.addView(btn("›", "Próximo frame") { doc.currentFrame = (doc.currentFrame + 1).coerceAtMost(doc.duration - 1); refresh() }, lp(34, 32))
+        root.addView(timelineHead)
+
+        timelineScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = true }
+        timeline = StudioTimeline(this, doc, { track, clip, frame ->
+            doc.selectedTrack = track
+            if (clip != null) doc.selectedClipId = clip.id
+            doc.currentFrame = frame.coerceIn(0, doc.duration - 1)
+            refresh()
+        }, { clip ->
+            if (doc.selectedIds.contains(clip.id)) doc.selectedIds.remove(clip.id) else doc.selectedIds.add(clip.id)
+            refresh()
+        })
+        timelineScroll.addView(timeline)
+        root.addView(ScrollView(this).apply {
+            isFillViewport = false
+            addView(timelineScroll, LinearLayout.LayoutParams(-1, dp(190)))
+        }, LinearLayout.LayoutParams(-1, dp(190)))
+        setContentView(root)
+        ensureClip()
+        refresh()
+    }
+
+    private fun ensureClip() { if (doc.selectedClip == null) doc.addClip(ClipKind.FLIPBOOK) }
+    private fun showCreateMenu() {
+        val options = arrayOf("Flipbook (quadro a quadro)", "Desenho", "Texto", "Faixa")
+        AlertDialog.Builder(this).setTitle("Adicionar conteúdo").setItems(options) { _, which ->
+            when (which) {
+                0 -> { doc.addClip(ClipKind.FLIPBOOK); tool = StudioTool.DRAW }
+                1 -> { doc.addClip(ClipKind.DRAWING); tool = StudioTool.DRAW }
+                2 -> addTextClip()
+                3 -> doc.addTrack()
+            }
+            refresh()
+        }.show()
+    }
+    private fun addTextClip() {
+        val input = EditText(this).apply { hint = "Escreve o texto"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE }
+        AlertDialog.Builder(this).setTitle("Novo texto").setView(input).setPositiveButton("Adicionar") { _, _ ->
+            val text = input.text.toString().trim()
+            if (text.isNotEmpty()) { doc.addClip(ClipKind.TEXT); doc.selectedClip?.text = text }
+            refresh()
+        }.setNegativeButton("Cancelar", null).show()
+    }
+    private fun removeTrack() {
+        if (doc.tracks.size <= 1) { toast("O projeto precisa de pelo menos uma faixa"); return }
+        val removed = doc.tracks.removeAt(doc.selectedTrack.coerceIn(0, doc.tracks.lastIndex))
+        if (removed.clips.any { it.id == doc.selectedClipId }) doc.selectedClipId = -1L
+        doc.selectedTrack = doc.selectedTrack.coerceAtMost(doc.tracks.lastIndex)
+    }
+    private fun addKeyframe() {
+        val clip = doc.selectedClip ?: run { toast("Seleciona um conteúdo na timeline"); return }
+        val local = doc.localFrame(clip); val pose = clip.poseAt(local)
+        clip.keys.removeAll { it.frame == local }
+        clip.keys.add(StudioKey(local, pose.x, pose.y, pose.scale, pose.rotation, pose.opacity))
+        clip.keys.sortBy { it.frame }; mode = StudioMode.KEYFRAME
+        refresh(); toast("Quadro-chave criado no frame ${doc.currentFrame + 1}")
+    }
+    private fun togglePlayback() {
+        playing = !playing
+        if (playing) handler.post(playback) else handler.removeCallbacks(playback)
+        refresh()
+    }
+    private fun cycleColor() {
+        val colors = intArrayOf(Color.BLACK, Color.WHITE, Color.rgb(110, 110, 110), Color.rgb(170, 70, 55), Color.rgb(70, 110, 95))
+        brushColor = colors[(colors.indexOf(brushColor) + 1).mod(colors.size)]
+    }
+    private fun refresh() {
+        if (::stage.isInitialized) {
+            stage.mode = mode; stage.tool = tool; stage.onion = doc.onion
+            stage.color = brushColor; stage.size = brushSize; stage.invalidate()
+        }
+        if (::timeline.isInitialized) {
+            timeline.layoutParams = LinearLayout.LayoutParams(dp(92 + doc.duration * 7), dp(190))
+            timeline.invalidate()
+        }
+        if (::status.isInitialized) status.text = "${mode.title}   •   Frame ${doc.currentFrame + 1}/${doc.duration}   •   ${doc.fps} FPS   •   ${doc.tracks.size} faixas"
+        modeButtons.forEach { (m, b) -> b.background = ripple(bg(if (m == mode) Color.rgb(88, 91, 94) else Color.rgb(52, 54, 56), 9)) }
+    }
+
+    private fun save() {
+        try {
+            val root = JSONObject().put("fps", doc.fps).put("duration", doc.duration).put("currentFrame", doc.currentFrame)
+            val tracks = JSONArray()
+            doc.tracks.forEach { track ->
+                val tj = JSONObject().put("id", track.id).put("name", track.name).put("visible", track.visible).put("locked", track.locked)
+                val clips = JSONArray()
+                track.clips.forEach { clip ->
+                    val cj = JSONObject().put("id", clip.id).put("name", clip.name).put("kind", clip.kind.name)
+                        .put("start", clip.start).put("duration", clip.duration).put("text", clip.text)
+                        .put("baseX", clip.baseX).put("baseY", clip.baseY).put("baseScale", clip.baseScale)
+                        .put("baseRotation", clip.baseRotation).put("baseOpacity", clip.baseOpacity)
+                    val frames = JSONObject()
+                    clip.frames.forEach { (frame, strokes) ->
+                        val arr = JSONArray()
+                        strokes.forEach { stroke ->
+                            val pts = JSONArray(); stroke.points.forEach { pts.put(JSONArray().put(it.x).put(it.y)) }
+                            arr.put(JSONObject().put("color", stroke.color).put("width", stroke.width).put("points", pts))
+                        }
+                        frames.put(frame.toString(), arr)
+                    }
+                    cj.put("frames", frames)
+                    val keys = JSONArray()
+                    clip.keys.forEach { keys.put(JSONObject().put("frame", it.frame).put("x", it.x).put("y", it.y).put("scale", it.scale).put("rotation", it.rotation).put("opacity", it.opacity)) }
+                    cj.put("keys", keys); clips.put(cj)
+                }
+                tj.put("clips", clips); tracks.put(tj)
+            }
+            root.put("tracks", tracks)
+            val dir = File(filesDir, "studio").apply { mkdirs() }
+            File(dir, "clip_paint_studio.json").writeText(root.toString())
+        } catch (e: Exception) { toast("Erro ao guardar: ${e.message}") }
+    }
+    private fun load() {
+        try {
+            val file = File(File(filesDir, "studio"), "clip_paint_studio.json")
+            if (!file.exists()) return
+            val root = JSONObject(file.readText())
+            doc.fps = root.optInt("fps", 12).coerceIn(1, 60)
+            doc.duration = root.optInt("duration", 96).coerceIn(1, 2000)
+            doc.currentFrame = root.optInt("currentFrame", 0).coerceIn(0, doc.duration - 1)
+            doc.tracks.clear()
+            val tracks = root.optJSONArray("tracks") ?: JSONArray()
+            for (i in 0 until tracks.length()) {
+                val tj = tracks.getJSONObject(i)
+                val track = StudioTrack(tj.optLong("id", i + 1L), tj.optString("name", "Faixa ${i + 1}"), tj.optBoolean("visible", true), tj.optBoolean("locked", false))
+                val clips = tj.optJSONArray("clips") ?: JSONArray()
+                for (j in 0 until clips.length()) {
+                    val cj = clips.getJSONObject(j)
+                    val kind = runCatching { ClipKind.valueOf(cj.optString("kind", "FLIPBOOK")) }.getOrDefault(ClipKind.FLIPBOOK)
+                    val clip = StudioClip(cj.optLong("id", doc.nextId++), cj.optString("name", "Conteúdo"), kind, cj.optInt("start"), cj.optInt("duration", 24), cj.optString("text"),
+                        cj.optDouble("baseX").toFloat(), cj.optDouble("baseY").toFloat(), cj.optDouble("baseScale", 1.0).toFloat(), cj.optDouble("baseRotation").toFloat(), cj.optDouble("baseOpacity", 1.0).toFloat())
+                    val frames = cj.optJSONObject("frames") ?: JSONObject()
+                    frames.keys().forEach { key ->
+                        val arr = frames.optJSONArray(key) ?: JSONArray(); val strokes = mutableListOf<StudioStroke>()
+                        for (k in 0 until arr.length()) {
+                            val sj = arr.getJSONObject(k); val pts = sj.optJSONArray("points") ?: JSONArray()
+                            val stroke = StudioStroke(sj.optInt("color", Color.BLACK), sj.optDouble("width", 4.0).toFloat())
+                            for (q in 0 until pts.length()) { val pt = pts.getJSONArray(q); stroke.points.add(StudioPoint(pt.getDouble(0).toFloat(), pt.getDouble(1).toFloat())) }
+                            strokes.add(stroke)
+                        }
+                        clip.frames[key.toInt()] = strokes
+                    }
+                    val keys = cj.optJSONArray("keys") ?: JSONArray()
+                    for (k in 0 until keys.length()) { val q = keys.getJSONObject(k); clip.keys.add(StudioKey(q.optInt("frame"), q.optDouble("x").toFloat(), q.optDouble("y").toFloat(), q.optDouble("scale", 1.0).toFloat(), q.optDouble("rotation").toFloat(), q.optDouble("opacity", 1.0).toFloat())) }
+                    track.clips.add(clip); doc.nextId = max(doc.nextId, clip.id + 1)
+                }
+                doc.tracks.add(track)
+            }
+            if (doc.tracks.isEmpty()) doc.tracks.add(StudioTrack(doc.nextId++, "Desenho 1"))
+        } catch (_: Exception) { toast("Não foi possível abrir o projeto de animação") }
+    }
+    private fun btn(text: String, desc: String, run: () -> Unit) = TextView(this).apply {
+        this.text = text; contentDescription = desc; gravity = Gravity.CENTER
+        setTextColor(Color.rgb(239, 239, 237)); textSize = 11f; setPadding(dp(5), dp(3), dp(5), dp(3))
+        background = ripple(bg(Color.rgb(53, 55, 57), 9), 0x22FFFFFF); setOnClickListener { run() }
+    }
+    private fun label(text: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
+        this.text = text; textSize = size; setTextColor(color); if (bold) setTypeface(null, android.graphics.Typeface.BOLD)
+    }
+    private fun bg(color: Int, radius: Int) = android.graphics.drawable.GradientDrawable().apply { setColor(color); cornerRadius = dp(radius).toFloat() }
+    private fun lp(w: Int, h: Int) = LinearLayout.LayoutParams(dp(w), dp(h)).apply { setMargins(dp(2), dp(1), dp(2), dp(1)) }
+    private fun dp(v: Int) = (v * resources.displayMetrics.density + .5f).toInt()
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+    override fun onPause() { if (playing) togglePlayback(); save(); super.onPause() }
+    override fun onDestroy() { handler.removeCallbacks(playback); super.onDestroy() }
+}
+
+private class StudioStage(ctx: Context, private val doc: StudioDocument) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val board = RectF()
+    private var activeStroke: StudioStroke? = null
+    private var downX = 0f; private var downY = 0f
+    private var initialPose = StudioPose(0f, 0f, 1f, 0f, 1f)
+    private var dragging = false
+    var mode = StudioMode.COMPOSE
+    var tool = StudioTool.DRAW
+    var onion = true
+    var color = Color.BLACK
+    var size = 4f
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        canvas.drawColor(Color.rgb(44, 45, 46))
+        val aspect = 16f / 9f
+        var w = width * .88f; var h = w / aspect
+        if (h > height * .88f) { h = height * .88f; w = h * aspect }
+        board.set((width - w) / 2f, (height - h) / 2f, (width + w) / 2f, (height + h) / 2f)
+        p.style = Paint.Style.FILL; p.color = Color.WHITE; p.alpha = 255; canvas.drawRect(board, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = dp(1); p.color = Color.rgb(175, 177, 178); canvas.drawRect(board, p)
+        doc.tracks.asReversed().filter { it.visible }.forEach { track ->
+            track.clips.forEach clipLoop@ { clip ->
+                if (doc.currentFrame < clip.start || doc.currentFrame >= clip.start + clip.duration) return@clipLoop
+                drawClip(canvas, clip, doc.localFrame(clip), 255)
+            }
+        }
+        p.style = Paint.Style.FILL; p.color = Color.rgb(75, 77, 79); p.textSize = dp(10).toFloat()
+        canvas.drawText("PALCO  •  ${mode.title}", board.left + dp(8), board.top - dp(7), p)
+    }
+    private fun drawClip(canvas: Canvas, clip: StudioClip, local: Int, alpha: Int) {
+        val pose = clip.poseAt(local)
+        val save = canvas.save()
+        canvas.translate(board.centerX() + pose.x * board.width(), board.centerY() + pose.y * board.height())
+        canvas.rotate(pose.rotation); canvas.scale(pose.scale, pose.scale); canvas.translate(-board.centerX(), -board.centerY())
+        val opacity = (pose.opacity.coerceIn(0f, 1f) * alpha).roundToInt()
+        if (clip.kind == ClipKind.TEXT) {
+            p.style = Paint.Style.FILL; p.color = Color.BLACK; p.alpha = opacity; p.textSize = board.height() * .09f
+            canvas.drawText(clip.text, board.left + board.width() * .1f, board.centerY(), p)
+        } else {
+            if (onion && clip.kind == ClipKind.FLIPBOOK && local > 0) clip.frames[local - 1]?.forEach { drawStroke(canvas, it, 38) }
+            if (onion && clip.kind == ClipKind.FLIPBOOK) clip.frames[local + 1]?.forEach { drawStroke(canvas, it, 22) }
+            clip.frames[if (clip.kind == ClipKind.DRAWING) 0 else local]?.forEach { drawStroke(canvas, it, opacity) }
+        }
+        canvas.restoreToCount(save); p.alpha = 255
+    }
+    private fun drawStroke(canvas: Canvas, stroke: StudioStroke, alpha: Int) {
+        if (stroke.points.isEmpty()) return
+        p.style = Paint.Style.STROKE; p.color = stroke.color; p.alpha = alpha
+        p.strokeWidth = stroke.width * resources.displayMetrics.density
+        val path = Path()
+        path.moveTo(board.left + stroke.points[0].x * board.width(), board.top + stroke.points[0].y * board.height())
+        for (i in 1 until stroke.points.size) path.lineTo(board.left + stroke.points[i].x * board.width(), board.top + stroke.points[i].y * board.height())
+        if (stroke.points.size == 1) canvas.drawCircle(board.left + stroke.points[0].x * board.width(), board.top + stroke.points[0].y * board.height(), p.strokeWidth / 2, p) else canvas.drawPath(path, p)
+        p.alpha = 255
+    }
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        val nx = ((e.x - board.left) / board.width()).coerceIn(0f, 1f)
+        val ny = ((e.y - board.top) / board.height()).coerceIn(0f, 1f)
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (!board.contains(e.x, e.y)) return false
+                val clip = doc.selectedClip
+                if (tool == StudioTool.DRAW) {
+                    if (clip == null || clip.kind == ClipKind.TEXT || doc.activeTrack.locked) return false
+                    val local = doc.localFrame(clip); val frame = if (clip.kind == ClipKind.DRAWING) 0 else local
+                    val strokes = clip.frames.getOrPut(frame) { mutableListOf() }
+                    activeStroke = StudioStroke(color, size).also { it.points.add(StudioPoint(nx, ny)); strokes.add(it) }
+                } else if (tool == StudioTool.ERASE) {
+                    if (clip != null) {
+                        val local = doc.localFrame(clip); val strokes = clip.frames[if (clip.kind == ClipKind.DRAWING) 0 else local]
+                        val hit = strokes?.indexOfLast { s -> s.points.any { hypot((it.x - nx).toDouble(), (it.y - ny).toDouble()) < .045 } } ?: -1
+                        if (hit >= 0) strokes?.removeAt(hit)
+                    }
+                } else if (clip != null) {
+                    val pose = clip.poseAt(doc.localFrame(clip)); initialPose = pose
+                    downX = e.x; downY = e.y; dragging = true
+                }
+                invalidate(); return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val clip = doc.selectedClip
+                if (activeStroke != null) activeStroke?.points?.add(StudioPoint(nx, ny))
+                else if (dragging && clip != null) {
+                    val local = doc.localFrame(clip)
+                    val pose = initialPose.copy(x = initialPose.x + (e.x - downX) / board.width(), y = initialPose.y + (e.y - downY) / board.height())
+                    if (mode == StudioMode.PERFORM || mode == StudioMode.KEYFRAME) {
+                        clip.keys.removeAll { it.frame == local }
+                        clip.keys.add(StudioKey(local, pose.x, pose.y, pose.scale, pose.rotation, pose.opacity)); clip.keys.sortBy { it.frame }
+                    } else { clip.baseX = pose.x; clip.baseY = pose.y }
+                }
+                invalidate(); return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { activeStroke = null; dragging = false; invalidate(); return true }
+        }
+        return true
+    }
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
+}
+
+private class StudioTimeline(ctx: Context, private val doc: StudioDocument, private val onSelect: (Int, StudioClip?, Int) -> Unit, private val onMultiSelect: (StudioClip) -> Unit) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val labelWidth get() = dp(88)
+    private val rulerHeight get() = dp(25)
+    private val rowHeight get() = dp(52)
+    private val frameWidth get() = dp(7)
+    private var downTime = 0L
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas); canvas.drawColor(Color.rgb(29, 30, 31))
+        p.style = Paint.Style.FILL; p.color = Color.rgb(42, 43, 44); canvas.drawRect(0f, 0f, width.toFloat(), rulerHeight.toFloat(), p)
+        p.color = Color.rgb(172, 174, 176); p.textSize = dp(9).toFloat()
+        for (f in 0..doc.duration step 12) {
+            val x = labelWidth + f * frameWidth
+            p.strokeWidth = dp(1).toFloat(); p.color = Color.rgb(73, 75, 77); canvas.drawLine(x.toFloat(), rulerHeight.toFloat(), x.toFloat(), height.toFloat(), p)
+            p.color = Color.rgb(178, 180, 181); p.style = Paint.Style.FILL; canvas.drawText("${f / doc.fps}s", x + dp(2).toFloat(), dp(15).toFloat(), p)
+        }
+        doc.tracks.forEachIndexed { index, track ->
+            val top = rulerHeight + index * rowHeight
+            p.color = if (index == doc.selectedTrack) Color.rgb(48, 50, 51) else Color.rgb(36, 37, 38)
+            canvas.drawRect(0f, top.toFloat(), width.toFloat(), (top + rowHeight).toFloat(), p)
+            p.color = Color.rgb(190, 192, 193); p.textSize = dp(10).toFloat(); canvas.drawText(track.name.take(12), dp(8).toFloat(), (top + dp(29)).toFloat(), p)
+            p.color = if (track.visible) Color.rgb(110, 114, 117) else Color.rgb(65, 67, 69); canvas.drawCircle(dp(75).toFloat(), (top + dp(25)).toFloat(), dp(3).toFloat(), p)
+            track.clips.forEach { clip ->
+                val left = labelWidth + clip.start * frameWidth; val right = left + max(clip.duration, 1) * frameWidth
+                p.color = if (doc.selectedIds.contains(clip.id)) Color.rgb(150, 153, 155) else if (clip.id == doc.selectedClipId) Color.rgb(110, 115, 118) else Color.rgb(76, 80, 83)
+                p.style = Paint.Style.FILL; canvas.drawRoundRect(left.toFloat(), (top + dp(7)).toFloat(), right.toFloat(), (top + rowHeight - dp(7)).toFloat(), dp(5).toFloat(), dp(5).toFloat(), p)
+                p.color = Color.rgb(240, 240, 238); p.textSize = dp(9).toFloat(); canvas.drawText(clip.name.take(14), left + dp(5).toFloat(), (top + dp(28)).toFloat(), p)
+                clip.keys.forEach { key ->
+                    val kx = labelWidth + (clip.start + key.frame) * frameWidth; val ky = top + rowHeight / 2
+                    p.color = Color.rgb(230, 230, 226)
+                    val path = Path().apply { moveTo(kx.toFloat(), (ky - dp(5)).toFloat()); lineTo((kx + dp(5)).toFloat(), ky.toFloat()); lineTo(kx.toFloat(), (ky + dp(5)).toFloat()); lineTo((kx - dp(5)).toFloat(), ky.toFloat()); close() }
+                    canvas.drawPath(path, p)
+                }
+            }
+        }
+        val playX = labelWidth + doc.currentFrame * frameWidth
+        p.color = Color.rgb(225, 225, 222); p.strokeWidth = dp(1).toFloat(); canvas.drawLine(playX.toFloat(), 0f, playX.toFloat(), height.toFloat(), p)
+        p.style = Paint.Style.FILL; canvas.drawCircle(playX.toFloat(), dp(4).toFloat(), dp(4).toFloat(), p)
+    }
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { downTime = e.eventTime; return true }
+            MotionEvent.ACTION_UP -> {
+                val frame = ((e.x - labelWidth) / frameWidth).roundToInt().coerceIn(0, doc.duration - 1)
+                val trackIndex = ((e.y - rulerHeight) / rowHeight).toInt().coerceIn(0, doc.tracks.lastIndex)
+                val track = doc.tracks[trackIndex]
+                val clip = track.clips.lastOrNull { frame >= it.start && frame < it.start + it.duration }
+                if (e.eventTime - downTime > 500 && clip != null) onMultiSelect(clip) else onSelect(trackIndex, clip, frame)
+                return true
+            }
+        }
+        return true
+    }
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
+}
