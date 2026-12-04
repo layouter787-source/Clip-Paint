@@ -93,12 +93,19 @@ class DreamsStudioActivity : Activity() {
     private var meshTargetKey = ""
     private var meshVisible = false
     private val handler = Handler(Looper.getMainLooper())
+    private var playbackTickNanos = 0L
     private val playback = object : Runnable {
         override fun run() {
             if (!playing) return
-            doc.currentFrame = (doc.currentFrame + 1) % doc.duration.coerceAtLeast(1)
+            val now = System.nanoTime()
+            val elapsed = if (playbackTickNanos == 0L) 0L else (now - playbackTickNanos).coerceAtLeast(0L)
+            playbackTickNanos = now
+            doc.currentFrame = Native.timelineAdvance(doc.duration, doc.fps, elapsed)
             refresh()
-            handler.postDelayed(this, (1000L / doc.fps).coerceAtLeast(16L))
+            val framePeriodNanos = 1_000_000_000L / doc.fps.coerceIn(1, 60)
+            val workNanos = (System.nanoTime() - now).coerceAtLeast(0L)
+            val delayMillis = ((framePeriodNanos - workNanos).coerceAtLeast(0L) / 1_000_000L)
+            handler.postDelayed(this, delayMillis)
         }
     }
 
@@ -271,7 +278,13 @@ class DreamsStudioActivity : Activity() {
     }
     private fun togglePlayback() {
         playing = !playing
-        if (playing) handler.post(playback) else handler.removeCallbacks(playback)
+        playbackTickNanos = 0L
+        if (playing) {
+            Native.timelineReset(doc.currentFrame)
+            handler.post(playback)
+        } else {
+            handler.removeCallbacks(playback)
+        }
         refresh()
     }
     private fun cycleColor() {
