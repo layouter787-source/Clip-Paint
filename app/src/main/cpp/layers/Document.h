@@ -77,6 +77,7 @@ public:
 
     // Incrementa quando propriedades/estrutura mudam (obriga recomposicao total).
     uint32_t structRev = 1;
+    uint64_t contentRevision() const { return contentRevision_; }
     void touch();
 
     Layer& activeLayer() { return state.layers[state.active]; }
@@ -161,6 +162,7 @@ private:
     };
     int w_ = 0, h_ = 0, tx_ = 0, ty_ = 0;
     uint32_t nextLayerId_ = 1;
+    uint64_t contentRevision_ = 1;
     std::vector<Snapshot> undo_, redo_;
     std::vector<DirtyTile> dirtyTiles_;
     std::unordered_set<uint64_t> dirtyTileKeys_;
