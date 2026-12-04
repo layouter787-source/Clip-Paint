@@ -92,7 +92,6 @@ private class StudioDocument {
 
 class DreamsStudioActivity : Activity() {
     private val doc = StudioDocument()
-    private lateinit var stage: StudioStage
     private lateinit var drawingCanvas: CanvasView
     private lateinit var sourceProject: Project
     private var nativeFrame = -1
@@ -164,7 +163,6 @@ class DreamsStudioActivity : Activity() {
         top.addView(btn("Guardar", "Guardar projeto") { if (save()) toast("Projeto guardado") }, lp(68, 42))
         root.addView(top)
 
-        stage = StudioStage(this, doc).apply { visibility = View.GONE }
         val stageContainer = FrameLayout(this)
         drawingCanvas = CanvasView(this)
         drawingCanvas.onTouchStart = {
@@ -448,10 +446,6 @@ class DreamsStudioActivity : Activity() {
                 meshOverlay.meshEditingEnabled = meshVisible
                 meshOverlay.invalidate()
             }
-        }
-        if (::stage.isInitialized) {
-            stage.mode = mode; stage.tool = tool; stage.onion = doc.onion
-            stage.color = brushColor; stage.size = brushSize; stage.invalidate()
         }
         if (::drawingCanvas.isInitialized && !playing) {
             Native.setColor(brushColor)
@@ -798,109 +792,6 @@ class DreamsStudioActivity : Activity() {
         runCatching { Native.studioHistoryClear() }
         super.onDestroy()
     }
-}
-
-private class StudioStage(ctx: Context, private val doc: StudioDocument) : View(ctx) {
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-    private val board = RectF()
-    private var activeStroke: StudioStroke? = null
-    private var downX = 0f; private var downY = 0f
-    private var initialPose = StudioPose(0f, 0f, 1f, 0f, 1f)
-    private var dragging = false
-    var mode = StudioMode.COMPOSE
-    var tool = StudioTool.DRAW
-    var onion = true
-    var color = Color.BLACK
-    var size = 4f
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        canvas.drawColor(Color.rgb(44, 45, 46))
-        val aspect = 16f / 9f
-        var w = width * .88f; var h = w / aspect
-        if (h > height * .88f) { h = height * .88f; w = h * aspect }
-        board.set((width - w) / 2f, (height - h) / 2f, (width + w) / 2f, (height + h) / 2f)
-        p.style = Paint.Style.FILL; p.color = Color.WHITE; p.alpha = 255; canvas.drawRect(board, p)
-        p.style = Paint.Style.STROKE; p.strokeWidth = dp(1).toFloat(); p.color = Color.rgb(175, 177, 178); canvas.drawRect(board, p)
-        doc.tracks.asReversed().filter { it.visible }.forEach { track ->
-            track.clips.forEach clipLoop@ { clip ->
-                if (doc.currentFrame < clip.start || doc.currentFrame >= clip.start + clip.duration) return@clipLoop
-                drawClip(canvas, clip, doc.localFrame(clip), 255)
-            }
-        }
-        p.style = Paint.Style.FILL; p.color = Color.rgb(75, 77, 79); p.textSize = dp(10).toFloat()
-        canvas.drawText("PALCO  •  ${mode.title}", board.left + dp(8), board.top - dp(7), p)
-    }
-    private fun drawClip(canvas: Canvas, clip: StudioClip, local: Int, alpha: Int) {
-        val pose = clip.poseAt(local)
-        val save = canvas.save()
-        canvas.translate(board.centerX() + pose.x * board.width(), board.centerY() + pose.y * board.height())
-        canvas.rotate(pose.rotation); canvas.scale(pose.scale, pose.scale); canvas.translate(-board.centerX(), -board.centerY())
-        val opacity = (pose.opacity.coerceIn(0f, 1f) * alpha).roundToInt()
-        if (clip.kind == ClipKind.TEXT) {
-            p.style = Paint.Style.FILL; p.color = Color.BLACK; p.alpha = opacity; p.textSize = board.height() * .09f
-            canvas.drawText(clip.text, board.left + board.width() * .1f, board.centerY(), p)
-        } else {
-            if (onion && clip.kind == ClipKind.FLIPBOOK && local > 0) clip.frames[local - 1]?.forEach { drawStroke(canvas, it, 38) }
-            if (onion && clip.kind == ClipKind.FLIPBOOK) clip.frames[local + 1]?.forEach { drawStroke(canvas, it, 22) }
-            clip.frames[if (clip.kind == ClipKind.DRAWING) 0 else local]?.forEach { drawStroke(canvas, it, opacity) }
-        }
-        canvas.restoreToCount(save); p.alpha = 255
-    }
-    private fun drawStroke(canvas: Canvas, stroke: StudioStroke, alpha: Int) {
-        if (stroke.points.isEmpty()) return
-        p.style = Paint.Style.STROKE; p.color = stroke.color; p.alpha = alpha
-        p.strokeWidth = stroke.width * resources.displayMetrics.density
-        val path = Path()
-        path.moveTo(board.left + stroke.points[0].x * board.width(), board.top + stroke.points[0].y * board.height())
-        for (i in 1 until stroke.points.size) path.lineTo(board.left + stroke.points[i].x * board.width(), board.top + stroke.points[i].y * board.height())
-        if (stroke.points.size == 1) canvas.drawCircle(board.left + stroke.points[0].x * board.width(), board.top + stroke.points[0].y * board.height(), p.strokeWidth / 2, p) else canvas.drawPath(path, p)
-        p.alpha = 255
-    }
-    override fun onTouchEvent(e: MotionEvent): Boolean {
-        val nx = ((e.x - board.left) / board.width()).coerceIn(0f, 1f)
-        val ny = ((e.y - board.top) / board.height()).coerceIn(0f, 1f)
-        when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                if (!board.contains(e.x, e.y)) return false
-                val clip = doc.selectedClip
-                if (tool == StudioTool.DRAW) {
-                    if (clip == null || clip.kind == ClipKind.TEXT || doc.activeTrack.locked) return false
-                    val local = doc.localFrame(clip); val frame = if (clip.kind == ClipKind.DRAWING) 0 else local
-                    val strokes = clip.frames.getOrPut(frame) { mutableListOf() }
-                    activeStroke = StudioStroke(color, size).also { it.points.add(StudioPoint(nx, ny)); strokes.add(it) }
-                } else if (tool == StudioTool.ERASE) {
-                    if (clip != null) {
-                        val local = doc.localFrame(clip); val strokes = clip.frames[if (clip.kind == ClipKind.DRAWING) 0 else local]
-                        val hit = strokes?.indexOfLast { s -> s.points.any { hypot((it.x - nx).toDouble(), (it.y - ny).toDouble()) < .045 } } ?: -1
-                        if (hit >= 0) strokes?.removeAt(hit)
-                    }
-                } else if (clip != null) {
-                    val pose = clip.poseAt(doc.localFrame(clip)); initialPose = pose
-                    downX = e.x; downY = e.y; dragging = true
-                }
-                invalidate(); return true
-            }
-            MotionEvent.ACTION_MOVE -> {
-                val clip = doc.selectedClip
-                if (activeStroke != null) activeStroke?.points?.add(StudioPoint(nx, ny))
-                else if (dragging && clip != null) {
-                    val local = doc.localFrame(clip)
-                    val pose = initialPose.copy(x = initialPose.x + (e.x - downX) / board.width(), y = initialPose.y + (e.y - downY) / board.height())
-                    if (mode == StudioMode.PERFORM || mode == StudioMode.KEYFRAME) {
-                        clip.setKey(StudioKey(local, pose.x, pose.y, pose.scale, pose.rotation, pose.opacity))
-                    } else {
-                        clip.baseX = pose.x; clip.baseY = pose.y
-                        clip.syncNativeBasePose()
-                    }
-                }
-                invalidate(); return true
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { activeStroke = null; dragging = false; invalidate(); return true }
-        }
-        return true
-    }
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
 }
 
 private class StudioTimeline(ctx: Context, private val doc: StudioDocument, private val onSelect: (Int, StudioClip?, Int) -> Unit, private val onMultiSelect: (StudioClip) -> Unit) : View(ctx) {
