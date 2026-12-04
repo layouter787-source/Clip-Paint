@@ -134,6 +134,29 @@ void Engine::requestRender(int frames) {
     cv_.notify_one();
 }
 
+void Engine::setAnimationPose(float x, float y, float scale, float rotationDegrees, float opacity) {
+    {
+        std::lock_guard<std::mutex> lock(mtx);
+        animationPoseActive_ = true;
+        animationX_ = clampf(std::isfinite(x) ? x : 0.0f, -4.0f, 4.0f);
+        animationY_ = clampf(std::isfinite(y) ? y : 0.0f, -4.0f, 4.0f);
+        animationScale_ = clampf(std::isfinite(scale) ? scale : 1.0f, 0.02f, 20.0f);
+        animationRotation_ = std::isfinite(rotationDegrees) ? std::fmod(rotationDegrees, 3600.0f) : 0.0f;
+        animationOpacity_ = clampf(std::isfinite(opacity) ? opacity : 1.0f, 0.0f, 1.0f);
+    }
+    requestRender(3);
+}
+
+void Engine::clearAnimationPose() {
+    bool changed = false;
+    {
+        std::lock_guard<std::mutex> lock(mtx);
+        changed = animationPoseActive_;
+        animationPoseActive_ = false;
+    }
+    if (changed) requestRender(3);
+}
+
 // -------------------------------------------------------------- renderizacao
 
 void Engine::surfaceCreated(ANativeWindow* window) {
@@ -200,8 +223,34 @@ void Engine::frame() {
     const bool keep = ed.hasPendingWork() || ed.canvasBusy() || ed.transforming || ed.doc.hasSelection() ||
                       now < ed.ringUntil || now < ed.toastUntil || input_.busy();
     rd_.syncDocument(ed.doc, ed.xform);
+    ViewState renderView = ed.view;
+    float canvasOpacity = 1.0f;
+    if (animationPoseActive_ && !ed.transforming) {
+        const float dw = static_cast<float>(ed.doc.width());
+        const float dh = static_cast<float>(ed.doc.height());
+        const Vec2 centerDoc(dw * 0.5f, dh * 0.5f);
+        const Vec2 centerScreen = ed.view.toScreen(centerDoc);
+        const float baseCos = std::cos(ed.view.rot);
+        const float baseSin = std::sin(ed.view.rot);
+        const float shiftX = animationX_ * dw;
+        const float shiftY = animationY_ * dh;
+        const Vec2 shiftScreen(
+            (shiftX * baseCos - shiftY * baseSin) * ed.view.scale,
+            (shiftX * baseSin + shiftY * baseCos) * ed.view.scale
+        );
+        renderView.scale = ed.view.scale * animationScale_;
+        renderView.rot = ed.view.rot + animationRotation_ * (kPi / 180.0f);
+        const float poseCos = std::cos(renderView.rot);
+        const float poseSin = std::sin(renderView.rot);
+        const Vec2 rotatedCenter(
+            (centerDoc.x * poseCos - centerDoc.y * poseSin) * renderView.scale,
+            (centerDoc.x * poseSin + centerDoc.y * poseCos) * renderView.scale
+        );
+        renderView.offset = centerScreen + shiftScreen - rotatedCenter;
+        canvasOpacity = animationOpacity_;
+    }
     rd_.beginFrame();
-    rd_.drawCanvas(ed.doc, ed.view, (float)now, true, dp_);
+    rd_.drawCanvas(ed.doc, renderView, (float)now, !animationPoseActive_, dp_, canvasOpacity);
     drawOverlays(rd_.ui, ed, w, h, now);
     lk.unlock();
     rd_.endFrame();
