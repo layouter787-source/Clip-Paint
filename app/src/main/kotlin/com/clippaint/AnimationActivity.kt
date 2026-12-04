@@ -1,0 +1,371 @@
+package com.clippaint
+
+import android.app.Activity
+import android.graphics.*
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.widget.*
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import kotlin.math.*
+
+/**
+ * Workspace de animação 2D integrado ao Clip Paint.
+ * Frame-by-frame guarda traços por frame; keyframes interpolam transformações;
+ * bones fornecem um rig editável para poses e pré-visualização.
+ */
+class AnimationActivity : Activity() {
+    private lateinit var stage: AnimationStage
+    private lateinit var timeline: LinearLayout
+    private lateinit var status: TextView
+    private lateinit var modeRow: LinearLayout
+    private var mode = AnimationMode.DRAW
+    private val handler = Handler(Looper.getMainLooper())
+    private var playing = false
+    private var fps = 12
+    private val project = AnimationDocument()
+    private val tick = object : Runnable {
+        override fun run() {
+            if (!playing) return
+            project.currentFrame = (project.currentFrame + 1) % project.frameCount.coerceAtLeast(1)
+            stage.invalidate()
+            refreshTimeline()
+            handler.postDelayed(this, (1000L / fps).coerceAtLeast(16L))
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        title = "Animação"
+        loadDocument()
+        buildUi()
+    }
+
+    private fun buildUi() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(29, 31, 36))
+        }
+        val top = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            setBackgroundColor(Color.rgb(38, 41, 47))
+        }
+        top.addView(action("‹", "Voltar") { finish() }, lp(48, 44))
+        val title = TextView(this).apply {
+            text = "ANIMATION WORKSPACE"
+            setTextColor(Color.WHITE); textSize = 13f
+            setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+        }
+        top.addView(title, LinearLayout.LayoutParams(0, dp(44), 1f))
+        top.addView(action("Salvar", "Guardar projeto") { saveDocument(); toast("Projeto guardado") }, lp(72, 44))
+        root.addView(top)
+
+        modeRow = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+        }
+        root.addView(modeRow)
+        stage = AnimationStage(this, project) { refreshStatus() }
+        root.addView(stage, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        status = TextView(this).apply {
+            setTextColor(Color.LTGRAY); textSize = 12f
+            setPadding(dp(12), dp(5), dp(12), dp(5))
+        }
+        root.addView(status)
+
+        timeline = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(8), dp(8), dp(10))
+            setBackgroundColor(Color.rgb(35, 37, 43))
+        }
+        val controls = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        controls.addView(action("＋ Frame", "Adicionar frame") { addFrame() }, lp(88, 42))
+        controls.addView(action("◀", "Frame anterior") { step(-1) }, lp(42, 42))
+        controls.addView(action("▶", "Reproduzir / pausar") { togglePlay() }, lp(48, 42))
+        controls.addView(action("▶|", "Próximo frame") { step(1) }, lp(48, 42))
+        controls.addView(action("Key", "Criar keyframe") { addKeyframe() }, lp(62, 42))
+        controls.addView(action("Rig", "Adicionar articulação") { addBone() }, lp(58, 42))
+        controls.addView(action("FPS", "Alterar velocidade") {
+            fps = if (fps == 12) 24 else if (fps == 24) 8 else 12
+            refreshStatus()
+        }, lp(48, 42))
+        timeline.addView(controls)
+        val scroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        scroll.addView(timelineFrames())
+        timeline.addView(scroll)
+        root.addView(timeline)
+        setContentView(root)
+        refreshModes()
+        refreshTimeline()
+        refreshStatus()
+    }
+
+    private fun timelineFrames(): LinearLayout {
+        val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        timeline.tag = row
+        return row
+    }
+
+    private fun refreshTimeline() {
+        val row = timeline.tag as? LinearLayout ?: return
+        row.removeAllViews()
+        for (i in 0 until project.frameCount) {
+            val b = action(if (i == project.currentFrame) "●\n${i + 1}" else "□\n${i + 1}", "Selecionar frame ${i + 1}") {
+                project.currentFrame = i; stage.invalidate(); refreshTimeline(); refreshStatus()
+            }
+            b.background = rounded(if (i == project.currentFrame) Color.rgb(53, 112, 180) else Color.rgb(55, 58, 65))
+            row.addView(b, lp(58, 54))
+        }
+        row.addView(action("＋", "Novo frame no fim") { addFrame() }, lp(50, 54))
+    }
+
+    private fun refreshModes() {
+        modeRow.removeAllViews()
+        for (m in AnimationMode.values()) {
+            val b = action(m.label, "Modo ${m.label}") {
+                mode = m; stage.mode = m; refreshModes(); refreshStatus(); stage.invalidate()
+            }
+            b.background = rounded(if (mode == m) Color.rgb(48, 112, 180) else Color.rgb(55, 58, 65))
+            modeRow.addView(b, LinearLayout.LayoutParams(0, dp(42), 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
+        }
+    }
+
+    private fun addFrame() {
+        val copy = project.frames.getOrNull(project.currentFrame)?.deepCopy() ?: AnimationFrame()
+        val insert = (project.currentFrame + 1).coerceAtMost(project.frames.size)
+        project.frames.add(insert, copy)
+        project.currentFrame = insert
+        stage.invalidate(); refreshTimeline(); refreshStatus()
+    }
+
+    private fun step(delta: Int) {
+        project.currentFrame = (project.currentFrame + delta).coerceIn(0, project.frameCount - 1)
+        stage.invalidate(); refreshTimeline(); refreshStatus()
+    }
+
+    private fun addKeyframe() {
+        val pose = project.poseAt(project.currentFrame)
+        project.keys.removeAll { it.frame == project.currentFrame }
+        project.keys.add(AnimationKey(project.currentFrame, pose.x, pose.y, pose.rotation, pose.scale))
+        project.keys.sortBy { it.frame }
+        stage.invalidate(); toast("Keyframe criado no frame ${project.currentFrame + 1}")
+    }
+
+    private fun addBone() {
+        val last = project.bones.lastOrNull()?.end ?: PointF(.5f, .5f)
+        project.bones.add(AnimationBone("Bone ${project.bones.size + 1}", PointF(last.x, last.y), PointF((last.x + .12f).coerceAtMost(.95f), (last.y + .12f).coerceAtMost(.95f))))
+        mode = AnimationMode.BONES; stage.mode = mode; refreshModes(); stage.invalidate()
+        toast("Articulação adicionada")
+    }
+
+    private fun togglePlay() {
+        playing = !playing
+        if (playing) handler.post(tick) else handler.removeCallbacks(tick)
+        refreshStatus()
+    }
+
+    private fun refreshStatus() {
+        status.text = "${mode.label}  •  Frame ${project.currentFrame + 1}/${project.frameCount}  •  ${fps} FPS  •  ${project.keys.size} keyframes  •  ${project.bones.size} bones"
+    }
+
+    private fun saveDocument() {
+        val root = JSONObject()
+        root.put("fps", fps)
+        root.put("currentFrame", project.currentFrame)
+        val frames = JSONArray()
+        project.frames.forEach { frame ->
+            val strokes = JSONArray()
+            frame.strokes.forEach { s ->
+                val pts = JSONArray()
+                s.points.forEach { p -> pts.put(JSONArray().put(p.x).put(p.y)) }
+                strokes.put(JSONObject().put("color", s.color).put("width", s.width).put("points", pts))
+            }
+            frames.put(JSONObject().put("strokes", strokes))
+        }
+        root.put("frames", frames)
+        val keys = JSONArray()
+        project.keys.forEach { keys.put(JSONObject().put("frame", it.frame).put("x", it.x).put("y", it.y).put("rotation", it.rotation).put("scale", it.scale)) }
+        root.put("keys", keys)
+        val bones = JSONArray()
+        project.bones.forEach { bones.put(JSONObject().put("name", it.name).put("sx", it.start.x).put("sy", it.start.y).put("ex", it.end.x).put("ey", it.end.y)) }
+        root.put("bones", bones)
+        val dir = File(filesDir, "animations").apply { mkdirs() }
+        File(dir, "clip_animation.json").writeText(root.toString())
+    }
+
+    private fun loadDocument() {
+        try {
+            val f = File(File(filesDir, "animations"), "clip_animation.json")
+            if (!f.exists()) return
+            val o = JSONObject(f.readText())
+            fps = o.optInt("fps", 12)
+            val fs = o.optJSONArray("frames") ?: JSONArray()
+            project.frames.clear()
+            for (i in 0 until fs.length()) {
+                val strokes = fs.getJSONObject(i).optJSONArray("strokes") ?: JSONArray()
+                val frame = AnimationFrame()
+                for (j in 0 until strokes.length()) {
+                    val s = strokes.getJSONObject(j); val pts = s.optJSONArray("points") ?: JSONArray()
+                    val stroke = AnimationStroke(s.optInt("color", Color.BLACK), s.optFloat("width", 4f))
+                    for (k in 0 until pts.length()) {
+                        val p = pts.getJSONArray(k); stroke.points.add(PointF(p.getDouble(0).toFloat(), p.getDouble(1).toFloat()))
+                    }
+                    frame.strokes.add(stroke)
+                }
+                project.frames.add(frame)
+            }
+            if (project.frames.isEmpty()) project.frames.add(AnimationFrame())
+            project.currentFrame = o.optInt("currentFrame", 0).coerceIn(0, project.frameCount - 1)
+            val ks = o.optJSONArray("keys") ?: JSONArray()
+            for (i in 0 until ks.length()) { val k=ks.getJSONObject(i); project.keys.add(AnimationKey(k.optInt("frame"),k.optFloat("x"),k.optFloat("y"),k.optFloat("rotation"),k.optFloat("scale",1f))) }
+            val bs = o.optJSONArray("bones") ?: JSONArray()
+            project.bones.clear()
+            for (i in 0 until bs.length()) { val b=bs.getJSONObject(i); project.bones.add(AnimationBone(b.optString("name"),PointF(b.optDouble("sx").toFloat(),b.optDouble("sy").toFloat()),PointF(b.optDouble("ex").toFloat(),b.optDouble("ey").toFloat()))) }
+        } catch (_: Exception) { toast("Não foi possível ler a animação anterior") }
+    }
+
+    private fun action(text: String, description: String, run: () -> Unit) = TextView(this).apply {
+        this.text = text; contentDescription = description
+        setTextColor(Color.WHITE); textSize = 12f; gravity = Gravity.CENTER
+        setPadding(dp(5), dp(4), dp(5), dp(4))
+        background = rounded(Color.rgb(55, 58, 65))
+        setOnClickListener { run() }
+    }
+
+    private fun rounded(color: Int) = android.graphics.drawable.GradientDrawable().apply {
+        setColor(color); cornerRadius = dp(9).toFloat()
+    }
+    private fun lp(w: Int, h: Int) = LinearLayout.LayoutParams(dp(w), dp(h)).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+    override fun onPause() { super.onPause(); if (playing) togglePlay(); saveDocument() }
+    override fun onDestroy() { handler.removeCallbacks(tick); super.onDestroy() }
+}
+
+private enum class AnimationMode(val label: String) { DRAW("Frame by Frame"), KEY("Keyframes"), BONES("Bones") }
+private data class AnimationStroke(val color: Int, val width: Float, val points: MutableList<PointF> = mutableListOf())
+private data class AnimationFrame(val strokes: MutableList<AnimationStroke> = mutableListOf()) {
+    fun deepCopy() = AnimationFrame(strokes.map { AnimationStroke(it.color, it.width, it.points.map { p -> PointF(p.x,p.y) }.toMutableList()) }.toMutableList())
+}
+private data class AnimationKey(val frame: Int, val x: Float, val y: Float, val rotation: Float, val scale: Float)
+private data class AnimationBone(val name: String, val start: PointF, val end: PointF)
+private data class AnimationPose(val x: Float = 0f, val y: Float = 0f, val rotation: Float = 0f, val scale: Float = 1f)
+private class AnimationDocument {
+    val frames = mutableListOf(AnimationFrame())
+    val keys = mutableListOf<AnimationKey>()
+    val bones = mutableListOf(
+        AnimationBone("Root", PointF(.5f,.34f), PointF(.5f,.57f)),
+        AnimationBone("Arm", PointF(.5f,.40f), PointF(.37f,.52f)),
+        AnimationBone("Forearm", PointF(.37f,.52f), PointF(.30f,.64f)),
+        AnimationBone("Leg", PointF(.5f,.57f), PointF(.40f,.80f)),
+        AnimationBone("Foot", PointF(.40f,.80f), PointF(.32f,.82f))
+    )
+    var currentFrame = 0
+    val frameCount get() = frames.size
+    fun poseAt(frame: Int): AnimationPose {
+        if (keys.isEmpty()) return AnimationPose()
+        val before = keys.filter { it.frame <= frame }.maxByOrNull { it.frame }
+        val after = keys.filter { it.frame >= frame }.minByOrNull { it.frame }
+        if (before == null) return after!!.toPose()
+        if (after == null) return before.toPose()
+        if (before.frame == after.frame) return before.toPose()
+        val t = (frame - before.frame).toFloat() / (after.frame - before.frame)
+        return AnimationPose(lerp(before.x,after.x,t),lerp(before.y,after.y,t),lerp(before.rotation,after.rotation,t),lerp(before.scale,after.scale,t))
+    }
+    private fun AnimationKey.toPose() = AnimationPose(x,y,rotation,scale)
+    private fun lerp(a: Float,b: Float,t: Float) = a + (b-a)*t
+}
+
+private class AnimationStage(ctx: android.content.Context, private val doc: AnimationDocument, private val changed: () -> Unit) : View(ctx) {
+    var mode = AnimationMode.DRAW
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap=Paint.Cap.ROUND; strokeJoin=Paint.Join.ROUND }
+    private val board = RectF()
+    private var active: AnimationStroke? = null
+    private var draggingBone = -1
+    private var draggingEnd = false
+    private var selectedColor = Color.BLACK
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        canvas.drawColor(Color.rgb(232,232,232))
+        val side = min(width * .88f, height * .88f)
+        board.set((width-side)/2f,(height-side)/2f,(width+side)/2f,(height+side)/2f)
+        paint.color = Color.WHITE; paint.style=Paint.Style.FILL; canvas.drawRect(board,paint)
+        paint.color = Color.LTGRAY; paint.style=Paint.Style.STROKE; paint.strokeWidth=1f; canvas.drawRect(board,paint)
+        val pose = doc.poseAt(doc.currentFrame)
+        canvas.save()
+        canvas.translate(board.left + pose.x*board.width(), board.top + pose.y*board.height())
+        canvas.rotate(pose.rotation)
+        canvas.scale(pose.scale,pose.scale,board.centerX(),board.centerY())
+        val current = doc.frames.getOrNull(doc.currentFrame)
+        current?.strokes?.forEach { drawStroke(canvas,it) }
+        canvas.restore()
+        if (mode == AnimationMode.BONES) drawRig(canvas)
+        paint.style=Paint.Style.FILL; paint.color=Color.DKGRAY; paint.textSize=dp(12).toFloat()
+        canvas.drawText("CANVAS  •  ${mode.label}",board.left+dp(10),board.top+dp(20),paint)
+    }
+
+    private fun drawStroke(canvas: Canvas, stroke: AnimationStroke) {
+        if (stroke.points.isEmpty()) return
+        paint.color=stroke.color; paint.strokeWidth=stroke.width*resources.displayMetrics.density
+        paint.style=Paint.Style.STROKE
+        val path=Path(); path.moveTo(board.left+stroke.points[0].x*board.width(),board.top+stroke.points[0].y*board.height())
+        for(i in 1 until stroke.points.size) path.lineTo(board.left+stroke.points[i].x*board.width(),board.top+stroke.points[i].y*board.height())
+        if(stroke.points.size==1) canvas.drawCircle(board.left+stroke.points[0].x*board.width(),board.top+stroke.points[0].y*board.height(),paint.strokeWidth/2,paint) else canvas.drawPath(path,paint)
+    }
+
+    private fun drawRig(canvas: Canvas) {
+        for ((i,b) in doc.bones.withIndex()) {
+            val sx=board.left+b.start.x*board.width(); val sy=board.top+b.start.y*board.height()
+            val ex=board.left+b.end.x*board.width(); val ey=board.top+b.end.y*board.height()
+            paint.color=Color.rgb(30,120,210); paint.strokeWidth=dp(5).toFloat(); paint.style=Paint.Style.STROKE
+            canvas.drawLine(sx,sy,ex,ey,paint)
+            paint.style=Paint.Style.FILL; paint.color=Color.WHITE; canvas.drawCircle(sx,sy,dp(7).toFloat(),paint); canvas.drawCircle(ex,ey,dp(7).toFloat(),paint)
+            paint.color=Color.rgb(20,80,150); paint.style=Paint.Style.STROKE; paint.strokeWidth=dp(2).toFloat(); canvas.drawCircle(sx,sy,dp(7).toFloat(),paint); canvas.drawCircle(ex,ey,dp(7).toFloat(),paint)
+            if(i==doc.bones.lastIndex) { paint.style=Paint.Style.FILL; paint.textSize=dp(10).toFloat(); canvas.drawText("Arraste os pontos para ajustar o rig",board.left+dp(10),board.bottom-dp(12),paint) }
+        }
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        val nx=((e.x-board.left)/board.width()).coerceIn(0f,1f)
+        val ny=((e.y-board.top)/board.height()).coerceIn(0f,1f)
+        when(e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if(!board.contains(e.x,e.y)) return false
+                if(mode==AnimationMode.DRAW) {
+                    active=AnimationStroke(selectedColor,4f); active!!.points.add(PointF(nx,ny))
+                    doc.frames[doc.currentFrame].strokes.add(active!!)
+                } else if(mode==AnimationMode.BONES) {
+                    var best=Float.MAX_VALUE
+                    doc.bones.forEachIndexed { i,b ->
+                        val ds=hypot((b.start.x-nx).toDouble(),(b.start.y-ny).toDouble()).toFloat()
+                        val de=hypot((b.end.x-nx).toDouble(),(b.end.y-ny).toDouble()).toFloat()
+                        if(ds<best && ds<.07f){best=ds;draggingBone=i;draggingEnd=false}
+                        if(de<best && de<.07f){best=de;draggingBone=i;draggingEnd=true}
+                    }
+                }
+                invalidate(); return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if(mode==AnimationMode.DRAW) active?.points?.add(PointF(nx,ny))
+                if(mode==AnimationMode.BONES && draggingBone>=0) {
+                    val b=doc.bones[draggingBone]
+                    if(draggingEnd) b.end.set(nx,ny) else b.start.set(nx,ny)
+                }
+                invalidate(); return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                active=null; draggingBone=-1; changed(); invalidate(); return true
+            }
+        }
+        return true
+    }
+    private fun dp(v:Int)=(v*resources.displayMetrics.density).roundToInt()
+}
