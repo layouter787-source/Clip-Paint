@@ -2,12 +2,67 @@
 
 #include <algorithm>
 #include <utility>
+#include <cstdio>
+#include <string>
+#include <sys/stat.h>
 
 namespace ClipPaint {
 
 StudioHistory& StudioHistory::get() {
     static StudioHistory history;
     return history;
+}
+
+bool StudioHistory::saveProjectFile(const std::string& path, const std::string& state) {
+    if (path.empty() || state.empty() || state.size() > kMaxSnapshotBytes) return false;
+
+    const size_t slash = path.find_last_of('/');
+    if (slash != std::string::npos && slash > 0) {
+        const std::string directory = path.substr(0, slash);
+        std::string current;
+        for (size_t i = 0; i < directory.size(); ++i) {
+            current.push_back(directory[i]);
+            if (directory[i] == '/') ::mkdir(current.c_str(), 0755);
+        }
+        ::mkdir(directory.c_str(), 0755);
+    }
+
+    const std::string tempPath = path + ".tmp";
+    FILE* file = std::fopen(tempPath.c_str(), "wb");
+    if (!file) return false;
+    const bool written = std::fwrite(state.data(), 1, state.size(), file) == state.size();
+    const bool flushed = std::fflush(file) == 0;
+    const bool closed = std::fclose(file) == 0;
+    if (!written || !flushed || !closed) {
+        std::remove(tempPath.c_str());
+        return false;
+    }
+    if (std::rename(tempPath.c_str(), path.c_str()) != 0) {
+        std::remove(tempPath.c_str());
+        return false;
+    }
+    return true;
+}
+
+bool StudioHistory::loadProjectFile(const std::string& path, std::string& state) {
+    if (path.empty()) return false;
+    FILE* file = std::fopen(path.c_str(), "rb");
+    if (!file) return false;
+    if (std::fseek(file, 0, SEEK_END) != 0) {
+        std::fclose(file);
+        return false;
+    }
+    const long length = std::ftell(file);
+    if (length <= 0 || static_cast<size_t>(length) > kMaxSnapshotBytes ||
+        std::fseek(file, 0, SEEK_SET) != 0) {
+        std::fclose(file);
+        return false;
+    }
+    state.resize(static_cast<size_t>(length));
+    const bool read = std::fread(state.data(), 1, state.size(), file) == state.size();
+    std::fclose(file);
+    if (!read) state.clear();
+    return read;
 }
 
 void StudioHistory::reset(std::string state) {

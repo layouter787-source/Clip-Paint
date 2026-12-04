@@ -664,8 +664,10 @@ class DreamsStudioActivity : Activity() {
         if (snapshot == null) return
         try {
             val file = File(File(sourceProject.dir(this), "animation"), "clip_paint_studio.json")
-            file.parentFile?.mkdirs()
-            file.writeText(snapshot)
+            if (!Native.studioSaveProject(file.absolutePath, snapshot)) {
+                toast("Não foi possível gravar o estado da timeline.")
+                return
+            }
             Native.animationClearAll()
             load()
             refresh()
@@ -702,9 +704,8 @@ class DreamsStudioActivity : Activity() {
             return false
         }
         return try {
-            val dir = File(sourceProject.dir(this), "animation").apply { mkdirs() }
-            File(dir, "clip_paint_studio.json").writeText(studioSnapshot())
-            true
+            val path = File(File(sourceProject.dir(this), "animation"), "clip_paint_studio.json").absolutePath
+            Native.studioSaveProject(path, studioSnapshot())
         } catch (e: Exception) {
             toast("Erro ao guardar: ${e.message}")
             false
@@ -713,8 +714,8 @@ class DreamsStudioActivity : Activity() {
     private fun load() {
         try {
             val file = File(File(sourceProject.dir(this), "animation"), "clip_paint_studio.json")
-            if (!file.exists()) return
-            val root = JSONObject(file.readText())
+            val content = Native.studioLoadProject(file.absolutePath) ?: return
+            val root = JSONObject(content)
             doc.fps = root.optInt("fps", 12).coerceIn(1, 60)
             doc.duration = root.optInt("duration", 96).coerceIn(1, 2000)
             doc.currentFrame = root.optInt("currentFrame", 0).coerceIn(0, doc.duration - 1)

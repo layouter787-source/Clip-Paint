@@ -472,6 +472,13 @@ JF(void, layerOp)(JNIEnv*, jclass, jint op, jint i, jfloat f) {
 
 // Timeline/clip history. The snapshot adapter serializes the Studio model,
 // while C++ owns the bounded undo/redo stacks and their lifetime.
+JF(jboolean, studioSaveProject)(JNIEnv* env, jclass, jstring path, jstring state) {
+    return StudioHistory::saveProjectFile(toStd(env, path), toStd(env, state)) ? JNI_TRUE : JNI_FALSE;
+}
+JF(jstring, studioLoadProject)(JNIEnv* env, jclass, jstring path) {
+    std::string state;
+    return StudioHistory::loadProjectFile(toStd(env, path), state) ? toJ(env, state) : nullptr;
+}
 JF(void, studioHistoryReset)(JNIEnv* env, jclass, jstring state) {
     StudioHistory::get().reset(toStd(env, state));
 }

@@ -15,6 +15,8 @@ public:
     enum Action : uint8_t { None = 0, Studio = 1, Raster = 2 };
 
     static StudioHistory& get();
+    static bool saveProjectFile(const std::string& path, const std::string& state);
+    static bool loadProjectFile(const std::string& path, std::string& state);
     void reset(std::string state);
     void clear();
 

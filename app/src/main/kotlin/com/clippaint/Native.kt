@@ -134,6 +134,8 @@ object Native {
     @JvmStatic external fun layerOp(op: Int, index: Int, value: Float)
 
     // ---- histórico nativo da timeline e dos clips ----
+    @JvmStatic external fun studioSaveProject(path: String, snapshot: String): Boolean
+    @JvmStatic external fun studioLoadProject(path: String): String?
     @JvmStatic external fun studioHistoryReset(snapshot: String)
     @JvmStatic external fun studioHistoryCommit(snapshot: String): Boolean
     @JvmStatic external fun studioHistoryUndo(): String?
