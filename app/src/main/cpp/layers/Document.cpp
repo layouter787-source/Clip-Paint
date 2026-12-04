@@ -27,7 +27,10 @@ const char* blendName(Blend b) {
 }
 
 static uint32_t g_structRev = 1;
-void Document::touch() { structRev = ++g_structRev; }
+void Document::touch() {
+    structRev = ++g_structRev;
+    ++contentRevision_;
+}
 
 Document::Document() { create(2048, 1536); }
 
@@ -74,6 +77,7 @@ Tile* Document::writableTile(Layer& l, int tx, int ty) {
         if (!undo_.empty()) undo_.back().cost++;
     }
     p->version = nextTileVersion();
+    ++contentRevision_;
     const uint64_t key = (static_cast<uint64_t>(l.id) << 32) | static_cast<uint32_t>(index);
     if (dirtyTileKeys_.insert(key).second) dirtyTiles_.push_back({l.id, static_cast<uint32_t>(index)});
     return p.get();
