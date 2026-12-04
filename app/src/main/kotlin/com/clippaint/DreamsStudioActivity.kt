@@ -75,6 +75,9 @@ private class StudioDocument {
 class DreamsStudioActivity : Activity() {
     private val doc = StudioDocument()
     private lateinit var stage: StudioStage
+    private lateinit var drawingCanvas: CanvasView
+    private lateinit var sourceProject: Project
+    private var nativeFrame = -1
     private lateinit var timeline: StudioTimeline
     private lateinit var timelineScroll: HorizontalScrollView
     private lateinit var status: TextView
@@ -96,8 +99,12 @@ class DreamsStudioActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val projectId = intent.getStringExtra("id")
+        sourceProject = projectId?.let { ProjectStore.load(this, it) } ?: run { finish(); return }
+        EditorActivity.ensureNative(this)
         load()
         buildUi()
+        openNativeFrame(doc.currentFrame)
     }
 
     private fun buildUi() {
@@ -113,16 +120,18 @@ class DreamsStudioActivity : Activity() {
         top.addView(btn("Guardar", "Guardar projeto") { save(); toast("Projeto guardado") }, lp(68, 42))
         root.addView(top)
 
-        stage = StudioStage(this, doc)
-        root.addView(stage, LinearLayout.LayoutParams(-1, 0, 1f))
+        stage = StudioStage(this, doc).apply { visibility = View.GONE }
+        drawingCanvas = CanvasView(this)
+        drawingCanvas.onTouchStart = { }
+        root.addView(drawingCanvas, LinearLayout.LayoutParams(-1, 0, 1f))
         status = label("", 10f, Color.rgb(175, 177, 178))
         status.setPadding(dp(12), dp(5), dp(12), dp(5))
         root.addView(status)
 
         val tools = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(7), dp(4), dp(7), dp(4)); setBackgroundColor(Color.rgb(35, 36, 37)) }
-        tools.addView(btn("Pincel", "Desenhar") { tool = StudioTool.DRAW; ensureClip(); refresh() }, lp(62, 38))
-        tools.addView(btn("Apagar", "Borracha") { tool = StudioTool.ERASE; refresh() }, lp(62, 38))
-        tools.addView(btn("Mover", "Selecionar e mover conteúdo") { tool = StudioTool.SELECT; refresh() }, lp(58, 38))
+        tools.addView(btn("Pincel", "Desenhar no canvas original") { tool = StudioTool.DRAW; Native.setTool(0); refresh() }, lp(62, 38))
+        tools.addView(btn("Apagar", "Borracha") { tool = StudioTool.ERASE; Native.setTool(1); refresh() }, lp(62, 38))
+        tools.addView(btn("Mover", "Selecionar e mover conteúdo") { tool = StudioTool.SELECT; Native.setTool(3); refresh() }, lp(58, 38))
         tools.addView(btn("Cor", "Alterar cor") { cycleColor(); refresh() }, lp(44, 38))
         tools.addView(btn("Tamanho", "Alterar tamanho do pincel") { brushSize = if (brushSize < 5f) 8f else if (brushSize < 10f) 14f else 4f; refresh() }, lp(66, 38))
         tools.addView(btn(if (doc.onion) "Onion ✓" else "Onion", "Alternar desenhos fantasma") { doc.onion = !doc.onion; refresh() }, lp(72, 38))
@@ -254,11 +263,48 @@ class DreamsStudioActivity : Activity() {
     private fun cycleColor() {
         val colors = intArrayOf(Color.BLACK, Color.WHITE, Color.rgb(110, 110, 110), Color.rgb(170, 70, 55), Color.rgb(70, 110, 95))
         brushColor = colors[(colors.indexOf(brushColor) + 1).mod(colors.size)]
+        if (::drawingCanvas.isInitialized) Native.setColor(brushColor)
     }
+
+    private fun nativeFrameFile(frame: Int): File {
+        if (frame <= 0) return sourceProject.cpd(this)
+        val dir = File(sourceProject.dir(this), "animation/frames").apply { mkdirs() }
+        return File(dir, "frame_%04d.cpd".format(frame + 1))
+    }
+
+    private fun saveNativeFrame() {
+        if (nativeFrame < 0 || !::sourceProject.isInitialized) return
+        runCatching { Native.saveProject(nativeFrameFile(nativeFrame).absolutePath) }
+    }
+
+    private fun openNativeFrame(frame: Int) {
+        if (!::sourceProject.isInitialized) return
+        if (nativeFrame >= 0) saveNativeFrame()
+        val target = nativeFrameFile(frame)
+        if (!target.exists() && nativeFrame >= 0) {
+            val previous = nativeFrameFile(nativeFrame)
+            if (previous.exists()) runCatching { previous.copyTo(target, overwrite = true) }
+        }
+        Native.openProject(target.absolutePath, sourceProject.w, sourceProject.h, sourceProject.transparent, sourceProject.dpi)
+        nativeFrame = frame
+        Native.setMargins(0f, 0f)
+        Native.fitView()
+        Native.setTool(when (tool) { StudioTool.DRAW -> 0; StudioTool.ERASE -> 1; StudioTool.SELECT -> 3 })
+        Native.setColor(brushColor)
+        Native.setBrushValue(false, 0, brushSize)
+        Native.requestRender()
+    }
+
     private fun refresh() {
+        if (::drawingCanvas.isInitialized && nativeFrame != doc.currentFrame) openNativeFrame(doc.currentFrame)
         if (::stage.isInitialized) {
             stage.mode = mode; stage.tool = tool; stage.onion = doc.onion
             stage.color = brushColor; stage.size = brushSize; stage.invalidate()
+        }
+        if (::drawingCanvas.isInitialized) {
+            Native.setColor(brushColor)
+            Native.setBrushValue(false, 0, brushSize)
+            Native.requestRender()
         }
         if (::timeline.isInitialized) {
             val timelineHeight = max(190, 25 + doc.tracks.size * 52)
@@ -299,13 +345,13 @@ class DreamsStudioActivity : Activity() {
                 tj.put("clips", clips); tracks.put(tj)
             }
             root.put("tracks", tracks)
-            val dir = File(filesDir, "studio").apply { mkdirs() }
+            val dir = File(sourceProject.dir(this), "animation").apply { mkdirs() }
             File(dir, "clip_paint_studio.json").writeText(root.toString())
         } catch (e: Exception) { toast("Erro ao guardar: ${e.message}") }
     }
     private fun load() {
         try {
-            val file = File(File(filesDir, "studio"), "clip_paint_studio.json")
+            val file = File(File(sourceProject.dir(this), "animation"), "clip_paint_studio.json")
             if (!file.exists()) return
             val root = JSONObject(file.readText())
             doc.fps = root.optInt("fps", 12).coerceIn(1, 60)
@@ -354,7 +400,12 @@ class DreamsStudioActivity : Activity() {
     private fun lp(w: Int, h: Int) = LinearLayout.LayoutParams(dp(w), dp(h)).apply { setMargins(dp(2), dp(1), dp(2), dp(1)) }
     private fun dp(v: Int) = (v * resources.displayMetrics.density + .5f).toInt()
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
-    override fun onPause() { if (playing) togglePlayback(); save(); super.onPause() }
+    override fun onPause() {
+        if (playing) togglePlayback()
+        saveNativeFrame()
+        save()
+        super.onPause()
+    }
     override fun onDestroy() { handler.removeCallbacks(playback); super.onDestroy() }
 }
 
