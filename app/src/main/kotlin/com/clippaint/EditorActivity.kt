@@ -64,18 +64,13 @@ class EditorActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        edgeToEdge()
-        ensureNative(this)
         val id = intent.getStringExtra("id")
-        val p = if (id != null) ProjectStore.load(this, id) else null
-        if (p == null) {
+        if (id.isNullOrBlank()) {
             finish()
             return
         }
-        project = p
-        buildUi()
-        Native.openProject(project.cpd(this).absolutePath, project.w, project.h, project.transparent, project.dpi)
-        if (intent.getBooleanExtra("new", false) && !project.transparent) Native.setPaperColor(project.paper)
+        startActivity(Intent(this, DreamsStudioActivity::class.java).putExtra("id", id))
+        finish()
     }
 
     // ------------------------------------------------------------------ construcao
