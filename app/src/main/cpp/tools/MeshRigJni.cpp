@@ -1,0 +1,34 @@
+#include <jni.h>
+#include "core/Engine.h"
+#include "tools/MeshRig.h"
+using namespace ClipPaint;
+
+extern "C" JNIEXPORT void JNICALL Java_com_clippaint_Native_meshClear(JNIEnv*,jclass){
+    Engine& e=Engine::get();std::lock_guard<std::mutex> g(e.mtx);MeshRigEngine::get().clear();
+}
+extern "C" JNIEXPORT jboolean JNICALL Java_com_clippaint_Native_meshGenerateGrid(JNIEnv*,jclass,jfloat l,jfloat t,jfloat r,jfloat b,jfloat spacing){
+    Engine& e=Engine::get();bool ok;{std::lock_guard<std::mutex> g(e.mtx);ok=MeshRigEngine::get().generateGrid(l,t,r,b,spacing);}if(ok)e.requestRender();return ok?JNI_TRUE:JNI_FALSE;
+}
+extern "C" JNIEXPORT jboolean JNICALL Java_com_clippaint_Native_meshAddPoint(JNIEnv*,jclass,jfloat x,jfloat y){
+    Engine& e=Engine::get();bool ok;{std::lock_guard<std::mutex> g(e.mtx);ok=MeshRigEngine::get().addPoint(x,y);}if(ok)e.requestRender();return ok?JNI_TRUE:JNI_FALSE;
+}
+extern "C" JNIEXPORT jboolean JNICALL Java_com_clippaint_Native_meshMoveVertex(JNIEnv*,jclass,jint i,jfloat x,jfloat y){
+    Engine& e=Engine::get();bool ok;{std::lock_guard<std::mutex> g(e.mtx);ok=MeshRigEngine::get().moveVertex(i,x,y);}if(ok)e.requestRender();return ok?JNI_TRUE:JNI_FALSE;
+}
+extern "C" JNIEXPORT jboolean JNICALL Java_com_clippaint_Native_meshSmudge(JNIEnv*,jclass,jfloat x,jfloat y,jfloat dx,jfloat dy,jfloat radius,jfloat strength){
+    Engine& e=Engine::get();bool ok;{std::lock_guard<std::mutex> g(e.mtx);ok=MeshRigEngine::get().smudge(x,y,dx,dy,radius,strength);}if(ok)e.requestRender();return ok?JNI_TRUE:JNI_FALSE;
+}
+extern "C" JNIEXPORT jfloatArray JNICALL Java_com_clippaint_Native_meshVertices(JNIEnv* env,jclass){
+    Engine& e=Engine::get();MeshSnapshot s;{std::lock_guard<std::mutex> g(e.mtx);s=MeshRigEngine::get().snapshot();}
+    std::vector<jfloat> v;v.reserve(s.rest.size()*4);for(size_t i=0;i<s.rest.size();++i){v.push_back(s.rest[i].x);v.push_back(s.rest[i].y);v.push_back(s.posed[i].x);v.push_back(s.posed[i].y);}
+    jfloatArray out=env->NewFloatArray((jsize)v.size());if(out&&!v.empty())env->SetFloatArrayRegion(out,0,(jsize)v.size(),v.data());return out;
+}
+extern "C" JNIEXPORT jintArray JNICALL Java_com_clippaint_Native_meshTriangles(JNIEnv* env,jclass){
+    Engine& e=Engine::get();MeshSnapshot s;{std::lock_guard<std::mutex> g(e.mtx);s=MeshRigEngine::get().snapshot();}
+    jintArray out=env->NewIntArray((jsize)s.triangles.size());if(out&&!s.triangles.empty())env->SetIntArrayRegion(out,0,(jsize)s.triangles.size(),s.triangles.data());return out;
+}
+extern "C" JNIEXPORT jboolean JNICALL Java_com_clippaint_Native_meshReplace(JNIEnv* env,jclass,jfloatArray vertices,jintArray triangles){
+    if(!vertices||!triangles)return JNI_FALSE;jsize vn=env->GetArrayLength(vertices),tn=env->GetArrayLength(triangles);if(vn%4||vn>2400||tn%3)return JNI_FALSE;
+    std::vector<float> v((size_t)vn);std::vector<int> t((size_t)tn);env->GetFloatArrayRegion(vertices,0,vn,v.data());std::vector<jint> raw((size_t)tn);env->GetIntArrayRegion(triangles,0,tn,raw.data());for(jsize i=0;i<tn;++i)t[(size_t)i]=(int)raw[(size_t)i];
+    Engine& e=Engine::get();bool ok;{std::lock_guard<std::mutex> g(e.mtx);ok=MeshRigEngine::get().replace(v,t);}return ok?JNI_TRUE:JNI_FALSE;
+}
