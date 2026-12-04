@@ -320,7 +320,7 @@ class DreamsStudioActivity : Activity() {
         if (::drawingCanvas.isInitialized && nativeFrame != doc.currentFrame) openNativeFrame(doc.currentFrame)
         if (::meshOverlay.isInitialized) {
             syncMeshForCurrentTarget()
-            meshOverlay.enabled = meshVisible
+            meshOverlay.meshEditingEnabled = meshVisible
             meshOverlay.invalidate()
         }
         if (::stage.isInitialized) {
