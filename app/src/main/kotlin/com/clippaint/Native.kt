@@ -49,6 +49,13 @@ object Native {
     @JvmStatic external fun timelineReset(frame: Int)
     @JvmStatic external fun timelineAdvance(duration: Int, fps: Int, elapsedNanos: Long): Int
 
+    // ---- interpolacao de transformacoes de clips (motor C++) ----
+    @JvmStatic external fun animationClearAll()
+    @JvmStatic external fun animationClearClip(clipId: Long)
+    @JvmStatic external fun animationSetKeyframe(clipId: Long, frame: Int, x: Float, y: Float, scale: Float, rotation: Float, opacity: Float)
+    @JvmStatic external fun animationRemoveKeyframe(clipId: Long, frame: Int)
+    @JvmStatic external fun animationEvaluatePose(clipId: Long, frame: Int, baseX: Float, baseY: Float, baseScale: Float, baseRotation: Float, baseOpacity: Float): FloatArray
+
     // ---- estado (consultado por polling) ----
     /** [podeDesfazer, podeRefazer, ferramenta, transformando, temSelecao, cor, camadaAtiva, nCamadas, revisao, toastSeq] */
     @JvmStatic external fun state(): IntArray
