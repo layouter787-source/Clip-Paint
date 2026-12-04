@@ -151,7 +151,7 @@ class DreamsStudioActivity : Activity() {
         timelineScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = true }
         timeline = StudioTimeline(this, doc, { track, clip, frame ->
             doc.selectedTrack = track
-            if (clip != null) doc.selectedClipId = clip.id
+            doc.selectedClipId = clip?.id ?: -1L
             doc.currentFrame = frame.coerceIn(0, doc.duration - 1)
             refresh()
         }, { clip ->
@@ -218,7 +218,9 @@ class DreamsStudioActivity : Activity() {
             stage.color = brushColor; stage.size = brushSize; stage.invalidate()
         }
         if (::timeline.isInitialized) {
-            timeline.layoutParams = LinearLayout.LayoutParams(dp(92 + doc.duration * 7), dp(190))
+            val timelineHeight = max(190, 25 + doc.tracks.size * 52)
+            timelineScroll.layoutParams = LinearLayout.LayoutParams(-1, dp(timelineHeight))
+            timeline.layoutParams = LinearLayout.LayoutParams(dp(92 + doc.duration * 7), dp(timelineHeight))
             timeline.invalidate()
         }
         if (::status.isInitialized) status.text = "${mode.title}   •   Frame ${doc.currentFrame + 1}/${doc.duration}   •   ${doc.fps} FPS   •   ${doc.tracks.size} faixas"
