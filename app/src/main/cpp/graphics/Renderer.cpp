@@ -51,9 +51,10 @@ const char* kScreenFs =
     "#version 300 es\n"
     "precision highp float;\n"
     "uniform sampler2D uTex;\n"
+    "uniform float uOpacity;\n"
     "in vec2 vUV;\n"
     "out vec4 o;\n"
-    "void main(){ o = texture(uTex, vUV); }\n";
+    "void main(){ o = texture(uTex, vUV) * uOpacity; }\n";
 
 const char* kFlatFs =
     "#version 300 es\n"
@@ -410,7 +411,7 @@ void Renderer::syncDocument(Document& doc, const LayerXform& xf) {
 // -------------------------------------------------------------- desenho
 
 void Renderer::drawCanvas(const Document& doc, const ViewState& view, float timeSec, bool showSelection,
-                          float uiScale) {
+                          float uiScale, float canvasOpacity) {
     if (!egl_.ready() || !compTex_) return;
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, width_, height_);
@@ -462,6 +463,7 @@ void Renderer::drawCanvas(const Document& doc, const ViewState& view, float time
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glUseProgram(progScreen_);
     glUniform1i(glGetUniformLocation(progScreen_, "uTex"), 0);
+    glUniform1f(glGetUniformLocation(progScreen_, "uOpacity"), clampf(canvasOpacity, 0.0f, 1.0f));
     drawTexQuad(progScreen_, ndc, uvs);
 
     if (showSelection && doc.hasSelection()) {
