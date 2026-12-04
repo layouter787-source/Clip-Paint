@@ -27,16 +27,16 @@ import android.widget.TextView
 
 /** Paleta e medidas do tema escuro do Clip Paint. */
 object T {
-    val BG = Color.parseColor("#0E1014")
-    val SURFACE = Color.parseColor("#181B22")
-    val SURFACE2 = Color.parseColor("#222632")
-    val SURFACE3 = Color.parseColor("#2C3140")
-    val ACCENT = Color.parseColor("#3B82F6")
-    val ACCENT_DIM = Color.parseColor("#263F6E")
-    val TEXT = Color.parseColor("#EEF0F5")
-    val DIM = Color.parseColor("#8B93A6")
+    val BG = Color.parseColor("#171819")
+    val SURFACE = Color.parseColor("#222426")
+    val SURFACE2 = Color.parseColor("#2B2D30")
+    val SURFACE3 = Color.parseColor("#35383B")
+    val ACCENT = Color.parseColor("#AEB3B8")
+    val ACCENT_DIM = Color.parseColor("#44484C")
+    val TEXT = Color.parseColor("#F1F1EF")
+    val DIM = Color.parseColor("#A0A2A4")
     val DANGER = Color.parseColor("#EF4444")
-    val BAR = Color.parseColor("#F2161920")  // barras flutuantes (levemente translucidas)
+    val BAR = Color.parseColor("#F2222426")  // barras flutuantes (levemente translucidas)
     val WHITE = Color.WHITE
 }
 
