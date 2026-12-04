@@ -84,9 +84,9 @@ class EditorActivity : Activity() {
         val l = LinearLayout(this)
         l.orientation = LinearLayout.HORIZONTAL
         l.gravity = Gravity.CENTER_VERTICAL
-        l.background = roundBg(T.BAR, dp(26f).toFloat())
-        l.elevation = dp(8f).toFloat()
-        l.setPadding(dp(3f), dp(3f), dp(3f), dp(3f))
+        l.background = roundBg(T.SURFACE, dp(16f).toFloat())
+        l.elevation = 0f
+        l.setPadding(dp(2f), dp(2f), dp(2f), dp(2f))
         for (v in views) l.addView(v)
         return l
     }
@@ -143,8 +143,8 @@ class EditorActivity : Activity() {
         swatch = View(this)
         swatch.setOnClickListener { openColor() }
         val swatchWrap = FrameLayout(this)
-        swatchWrap.background = roundBg(T.BAR, dp(28f).toFloat())
-        swatchWrap.elevation = dp(8f).toFloat()
+        swatchWrap.background = roundBg(T.SURFACE, dp(16f).toFloat())
+        swatchWrap.elevation = 0f
         swatchWrap.addView(swatch, flp(dp(30f), dp(30f), Gravity.CENTER))
 
         val tools = listOf(
@@ -154,8 +154,8 @@ class EditorActivity : Activity() {
         val pillTools = LinearLayout(this)
         pillTools.orientation = LinearLayout.HORIZONTAL
         pillTools.gravity = Gravity.CENTER_VERTICAL
-        pillTools.background = roundBg(T.BAR, dp(34f).toFloat())
-        pillTools.elevation = dp(10f).toFloat()
+        pillTools.background = roundBg(T.SURFACE, dp(18f).toFloat())
+        pillTools.elevation = 0f
         pillTools.setPadding(dp(6f), dp(6f), dp(6f), dp(6f))
         for (i in tools.indices) {
             val b = IconButton(this, tools[i].first, 56f, 28f).tip(tools[i].second)
@@ -166,8 +166,8 @@ class EditorActivity : Activity() {
         eyeBtn = IconButton(this, R.drawable.ic_eyedropper, 48f, 26f).tip("Conta-gotas")
         eyeBtn.setOnClickListener { startEyedropper() }
         val eyeWrap = FrameLayout(this)
-        eyeWrap.background = roundBg(T.BAR, dp(28f).toFloat())
-        eyeWrap.elevation = dp(8f).toFloat()
+        eyeWrap.background = roundBg(T.SURFACE, dp(16f).toFloat())
+        eyeWrap.elevation = 0f
         eyeWrap.addView(eyeBtn, flp(dp(48f), dp(48f), Gravity.CENTER))
 
         bottomRow = LinearLayout(this)
