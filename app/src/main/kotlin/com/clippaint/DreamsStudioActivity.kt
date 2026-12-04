@@ -319,7 +319,7 @@ class DreamsStudioActivity : Activity() {
         val base = nativeFrameFile(0)
         if (base.isFile) frameExposureFiles[0] = base.absolutePath
         val directory = File(sourceProject.dir(this), "animation/frames")
-        val pattern = Regex("""frame_(\\d{4})\\.cpd""")
+        val pattern = Regex("""frame_(\d{4})\.cpd""")
         directory.listFiles()?.forEach { file ->
             val match = pattern.matchEntire(file.name) ?: return@forEach
             val frame = match.groupValues[1].toIntOrNull()?.minus(1) ?: return@forEach
