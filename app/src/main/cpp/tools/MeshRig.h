@@ -20,6 +20,8 @@ public:
     bool smudge(float x, float y, float dx, float dy, float radius, float strength);
     MeshSnapshot snapshot() const;
     bool replace(const std::vector<float>& vertices, const std::vector<int>& triangles);
+    bool saveToFile(const std::string& path) const;
+    bool loadFromFile(const std::string& path);
 private:
     void triangulate();
     std::vector<Vec2> rest_;

@@ -47,6 +47,8 @@ object Native {
     @JvmStatic external fun meshVertices(): FloatArray
     @JvmStatic external fun meshTriangles(): IntArray
     @JvmStatic external fun meshReplace(vertices: FloatArray, triangles: IntArray): Boolean
+    @JvmStatic external fun meshSave(path: String): Boolean
+    @JvmStatic external fun meshLoad(path: String): Boolean
 
     /** [acao, indice, nPonteiros, tempo] + por ponteiro [id, tipo, x, y, pressao, nHist] + nHist*[x, y, pressao, tempo] */
     @JvmStatic external fun touch(data: ByteBuffer, usedLength: Int)

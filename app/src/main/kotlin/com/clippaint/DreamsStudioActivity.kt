@@ -479,11 +479,7 @@ class DreamsStudioActivity : Activity() {
         saveMesh()
         meshModel = MeshModel()
         val file = meshFile(key)
-        val content = Native.studioLoadProject(file.absolutePath)
-        if (content != null) {
-            runCatching { meshModel = MeshModel.fromJson(JSONObject(content)) }
-                .onFailure { toast("Não foi possível carregar a malha deste frame") }
-        }
+        if (Native.meshLoad(file.absolutePath)) meshModel.reloadFromNative()
         meshTargetKey = key
         meshOverlay.model = meshModel
     }
@@ -494,7 +490,7 @@ class DreamsStudioActivity : Activity() {
             val file = meshFile(meshTargetKey)
             if (meshModel.rest.isEmpty()) {
                 Native.studioDeleteProjectFile(file.absolutePath)
-            } else if (!Native.studioSaveProject(file.absolutePath, meshModel.toJson().toString())) {
+            } else if (!Native.meshSave(file.absolutePath)) {
                 toast("Não foi possível guardar a malha.")
             }
         }.onFailure { toast("Erro ao guardar malha: ${it.message}") }

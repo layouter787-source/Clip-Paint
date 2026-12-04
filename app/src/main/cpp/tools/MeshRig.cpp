@@ -3,6 +3,10 @@
 #include <array>
 #include <cmath>
 #include <unordered_map>
+#include <cstdio>
+#include <cstdint>
+#include <string>
+#include <sys/stat.h>
 
 namespace ClipPaint {
 namespace {
@@ -85,5 +89,89 @@ bool MeshRigEngine::replace(const std::vector<float>& v,const std::vector<int>& 
     std::vector<Vec2> r,p;for(size_t i=0;i<v.size();i+=4){r.emplace_back(v[i],v[i+1]);p.emplace_back(v[i+2],v[i+3]);}
     for(int i:t)if(i<0||(size_t)i>=r.size())return false;
     rest_.swap(r);posed_.swap(p);triangles_=t;return true;
+}
+
+bool MeshRigEngine::saveToFile(const std::string& path) const {
+    if (path.empty() || rest_.size() != posed_.size() || rest_.size() > 600 ||
+        triangles_.size() % 3 != 0 || triangles_.size() > 18000) return false;
+
+    const size_t slash = path.find_last_of('/');
+    if (slash != std::string::npos && slash > 0) {
+        const std::string directory = path.substr(0, slash);
+        std::string current;
+        for (size_t i = 0; i < directory.size(); ++i) {
+            current.push_back(directory[i]);
+            if (directory[i] == '/') ::mkdir(current.c_str(), 0755);
+        }
+        ::mkdir(directory.c_str(), 0755);
+    }
+
+    const std::string tempPath = path + ".tmp";
+    FILE* file = std::fopen(tempPath.c_str(), "wb");
+    if (!file) return false;
+
+    const uint32_t header[4] = {0x3148534Du, static_cast<uint32_t>(rest_.size()),
+                                static_cast<uint32_t>(triangles_.size()), 1u};
+    bool ok = std::fwrite(header, sizeof(uint32_t), 4, file) == 4;
+    for (size_t i = 0; i < rest_.size() && ok; ++i) {
+        const float vertex[4] = {rest_[i].x, rest_[i].y, posed_[i].x, posed_[i].y};
+        ok = std::fwrite(vertex, sizeof(float), 4, file) == 4;
+    }
+    if (ok && !triangles_.empty()) {
+        ok = std::fwrite(triangles_.data(), sizeof(int), triangles_.size(), file) == triangles_.size();
+    }
+    ok = ok && std::fflush(file) == 0;
+    const bool closed = std::fclose(file) == 0;
+    if (!ok || !closed) {
+        std::remove(tempPath.c_str());
+        return false;
+    }
+    if (std::rename(tempPath.c_str(), path.c_str()) != 0) {
+        std::remove(tempPath.c_str());
+        return false;
+    }
+    return true;
+}
+
+bool MeshRigEngine::loadFromFile(const std::string& path) {
+    if (path.empty()) return false;
+    FILE* file = std::fopen(path.c_str(), "rb");
+    if (!file) return false;
+
+    uint32_t header[4] = {};
+    bool ok = std::fread(header, sizeof(uint32_t), 4, file) == 4;
+    if (!ok || header[0] != 0x3148534Du || header[1] > 600 ||
+        header[2] > 18000 || header[2] % 3 != 0 || header[3] != 1u) {
+        std::fclose(file);
+        return false;
+    }
+
+    const size_t vertexCount = header[1];
+    const size_t indexCount = header[2];
+    if ((vertexCount == 0 && indexCount != 0) || (vertexCount > 0 && vertexCount < 3 && indexCount != 0)) {
+        std::fclose(file);
+        return false;
+    }
+
+    std::vector<float> vertices(vertexCount * 4);
+    std::vector<int> indices(indexCount);
+    if (vertexCount > 0) {
+        ok = std::fread(vertices.data(), sizeof(float), vertices.size(), file) == vertices.size();
+    }
+    if (ok && indexCount > 0) {
+        ok = std::fread(indices.data(), sizeof(int), indices.size(), file) == indices.size();
+    }
+    const int extra = std::fgetc(file);
+    std::fclose(file);
+    if (!ok || extra != EOF) return false;
+
+    for (float value : vertices) if (!std::isfinite(value)) return false;
+    for (int index : indices) if (index < 0 || static_cast<size_t>(index) >= vertexCount) return false;
+
+    if (vertexCount == 0) {
+        clear();
+        return true;
+    }
+    return replace(vertices, indices);
 }
 }

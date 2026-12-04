@@ -7,8 +7,6 @@ import android.graphics.Paint
 import android.graphics.PointF
 import android.view.MotionEvent
 import android.view.View
-import org.json.JSONArray
-import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -68,6 +66,7 @@ class MeshModel {
         for (i in t.indices step 3) if (i + 2 < t.size)
             triangles.add(intArrayOf(t[i], t[i + 1], t[i + 2]))
     }
+    fun reloadFromNative() = pullNative()
 
     private fun pushNative() {
         Native.meshClear()
@@ -107,40 +106,6 @@ class MeshModel {
         }
     }
 
-    fun toJson(): JSONObject {
-        val vertices = JSONArray()
-        rest.indices.forEach { i ->
-            val a = rest[i]; val b = posed[i]
-            vertices.put(JSONArray().put(a.x).put(a.y).put(b.x).put(b.y))
-        }
-        val faces = JSONArray()
-        triangles.forEach { faces.put(JSONArray().put(it[0]).put(it[1]).put(it[2])) }
-        return JSONObject().put("vertices", vertices).put("triangles", faces)
-            .put("version", 1)
-    }
-
-    companion object {
-        fun fromJson(json: JSONObject): MeshModel {
-            val model = MeshModel()
-            val vertices = json.optJSONArray("vertices") ?: JSONArray()
-            for (i in 0 until min(vertices.length(), 600)) {
-                val v = vertices.optJSONArray(i) ?: continue
-                if (v.length() < 4) continue
-                model.rest.add(PointF(v.optDouble(0).toFloat(), v.optDouble(1).toFloat()))
-                model.posed.add(PointF(v.optDouble(2).toFloat(), v.optDouble(3).toFloat()))
-            }
-            val faces = json.optJSONArray("triangles") ?: JSONArray()
-            for (i in 0 until faces.length()) {
-                val t = faces.optJSONArray(i) ?: continue
-                if (t.length() < 3) continue
-                val a = t.optInt(0, -1); val b = t.optInt(1, -1); val c = t.optInt(2, -1)
-                if (a in model.rest.indices && b in model.rest.indices && c in model.rest.indices)
-                    model.triangles.add(intArrayOf(a, b, c))
-            }
-            model.pushNative()
-            return model
-        }
-    }
 }
 
 /** Canvas overlay used only while editing a mesh. Drawing remains in the native canvas below. */
