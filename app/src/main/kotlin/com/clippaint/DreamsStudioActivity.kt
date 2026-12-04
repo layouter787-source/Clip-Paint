@@ -133,7 +133,7 @@ class DreamsStudioActivity : Activity() {
         heading.addView(label("CLIP PAINT", 11f, Color.WHITE, true))
         heading.addView(label("STUDIO", 9f, Color.rgb(165, 167, 169), true))
         top.addView(heading, LinearLayout.LayoutParams(0, dp(42), 1f))
-        top.addView(btn("Guardar", "Guardar projeto") { save(); toast("Projeto guardado") }, lp(68, 42))
+        top.addView(btn("Guardar", "Guardar projeto") { if (save()) toast("Projeto guardado") }, lp(68, 42))
         root.addView(top)
 
         stage = StudioStage(this, doc).apply { visibility = View.GONE }
@@ -320,13 +320,13 @@ class DreamsStudioActivity : Activity() {
         return nativeFrameFile(0)
     }
 
-    private fun saveNativeFrame() {
-        if (nativeFrame < 0 || !nativeFrameDirty || !::sourceProject.isInitialized) return
+    private fun saveNativeFrame(): Boolean {
+        if (nativeFrame < 0 || !nativeFrameDirty || !::sourceProject.isInitialized) return true
         val target = nativeFrameFile(nativeFrame)
         target.parentFile?.mkdirs()
         val path = target.absolutePath
         val saved = runCatching { Native.saveProject(path) }.getOrDefault(false)
-        if (!saved) return
+        if (!saved) return false
         nativeFrameDirty = false
         loadedNativeFramePath = path
         if (nativeFrame == 0) {
@@ -336,11 +336,15 @@ class DreamsStudioActivity : Activity() {
                 ProjectStore.save(this, sourceProject)
             }
         }
+        return true
     }
 
     private fun openNativeFrame(frame: Int) {
         if (!::sourceProject.isInitialized || nativeFrame == frame) return
-        if (nativeFrame >= 0) saveNativeFrame()
+        if (nativeFrame >= 0 && !saveNativeFrame()) {
+            toast("Não foi possível guardar o frame atual; a troca foi cancelada.")
+            return
+        }
 
         val source = resolveNativeFrameSource(frame)
         val sourcePath = source.absolutePath
@@ -542,9 +546,12 @@ class DreamsStudioActivity : Activity() {
             .setPositiveButton("Concluído", null).show()
     }
 
-    private fun save() {
-        saveNativeFrame()
-        try {
+    private fun save(): Boolean {
+        if (!saveNativeFrame()) {
+            toast("Não foi possível guardar o desenho atual.")
+            return false
+        }
+        return try {
             val root = JSONObject().put("fps", doc.fps).put("duration", doc.duration).put("currentFrame", doc.currentFrame)
             val tracks = JSONArray()
             doc.tracks.forEach { track ->
@@ -574,7 +581,11 @@ class DreamsStudioActivity : Activity() {
             root.put("tracks", tracks)
             val dir = File(sourceProject.dir(this), "animation").apply { mkdirs() }
             File(dir, "clip_paint_studio.json").writeText(root.toString())
-        } catch (e: Exception) { toast("Erro ao guardar: ${e.message}") }
+            true
+        } catch (e: Exception) {
+            toast("Erro ao guardar: ${e.message}")
+            false
+        }
     }
     private fun load() {
         try {
