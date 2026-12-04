@@ -24,6 +24,8 @@ enum class MeshEditMode { ADD, TRANSFORM, SMUDGE }
  * identifies where those pixels are currently mapped.
  */
 class MeshModel {
+    init { Native.meshClear() }
+
     val rest = mutableListOf<PointF>()
     val posed = mutableListOf<PointF>()
     val triangles = mutableListOf<IntArray>()
@@ -68,6 +70,8 @@ class MeshModel {
     }
 
     private fun pushNative() {
+        Native.meshClear()
+        if (rest.isEmpty() || triangles.isEmpty()) return
         val vertices = FloatArray(rest.size * 4)
         rest.indices.forEach { i ->
             vertices[i * 4] = rest[i].x; vertices[i * 4 + 1] = rest[i].y
@@ -87,96 +91,7 @@ class MeshModel {
         if (!Native.meshGenerateGrid(left, top, right, bottom, requestedSpacing)) return requestedSpacing
         pullNative()
         return requestedSpacing
-        var step = requestedSpacing.coerceAtLeast(24f)
-        var columns: Int
-        var rows: Int
-        while (true) {
-            columns = ceil((right - left).coerceAtLeast(1f) / step).toInt().coerceAtLeast(1)
-            rows = ceil((bottom - top).coerceAtLeast(1f) / step).toInt().coerceAtLeast(1)
-            if ((columns + 1) * (rows + 1) <= 600) break
-            step *= 1.25f
-        }
-        for (y in 0..rows) {
-            val py = top + (bottom - top) * y / rows
-            for (x in 0..columns) {
-                val px = left + (right - left) * x / columns
-                rest.add(PointF(px, py))
-                posed.add(PointF(px, py))
-            }
-        }
-        val stride = columns + 1
-        for (y in 0 until rows) {
-            for (x in 0 until columns) {
-                val a = y * stride + x
-                val b = a + 1
-                val c = a + stride + 1
-                val d = a + stride
-                triangles.add(intArrayOf(a, b, c))
-                triangles.add(intArrayOf(a, c, d))
-            }
-        }
-        return step
     }
-
-    fun retriangulate() {
-        triangles.clear()
-        val n = rest.size
-        if (n < 3 || n > 600) return
-        val points = ArrayList<PointF>(n + 3)
-        rest.forEach { points.add(PointF(it.x, it.y)) }
-        var minX = rest.minOf { it.x }
-        var maxX = rest.maxOf { it.x }
-        var minY = rest.minOf { it.y }
-        var maxY = rest.maxOf { it.y }
-        val span = max(maxX - minX, maxY - minY).coerceAtLeast(1f)
-        val cx = (minX + maxX) * 0.5f
-        val cy = (minY + maxY) * 0.5f
-        points.add(PointF(cx - 20f * span, cy - span))
-        points.add(PointF(cx, cy + 20f * span))
-        points.add(PointF(cx + 20f * span, cy - span))
-        data class Edge(val a: Int, val b: Int, var count: Int = 1)
-        var work = mutableListOf(intArrayOf(n, n + 1, n + 2))
-
-        for (index in 0 until n) {
-            val bad = work.filter { circumcircleContains(it, points, points[index]) }
-            val edgeMap = linkedMapOf<Long, Edge>()
-            fun addEdge(a: Int, b: Int) {
-                val lo = min(a, b); val hi = max(a, b)
-                val key = (lo.toLong() shl 32) or (hi.toLong() and 0xffffffffL)
-                val old = edgeMap[key]
-                if (old == null) edgeMap[key] = Edge(a, b) else old.count++
-            }
-            bad.forEach { t ->
-                addEdge(t[0], t[1]); addEdge(t[1], t[2]); addEdge(t[2], t[0])
-            }
-            work.removeAll(bad.toSet())
-            edgeMap.values.filter { it.count == 1 }.forEach { edge ->
-                var a = edge.a; var b = edge.b
-                val area = cross(points[a], points[b], points[index])
-                if (abs(area) < 0.0001f) return@forEach
-                if (area < 0f) { val swap = a; a = b; b = swap }
-                work.add(intArrayOf(a, b, index))
-            }
-        }
-        work.filter { it.all { index -> index < n } }.forEach { triangles.add(it) }
-    }
-
-    private fun circumcircleContains(t: IntArray, points: List<PointF>, p: PointF): Boolean {
-        val a = points[t[0]]; val b = points[t[1]]; val c = points[t[2]]
-        val d = 2f * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y))
-        if (abs(d) < 0.00001f) return false
-        val aa = a.x * a.x + a.y * a.y
-        val bb = b.x * b.x + b.y * b.y
-        val cc = c.x * c.x + c.y * c.y
-        val ux = (aa * (b.y - c.y) + bb * (c.y - a.y) + cc * (a.y - b.y)) / d
-        val uy = (aa * (c.x - b.x) + bb * (a.x - c.x) + cc * (b.x - a.x)) / d
-        val r2 = (ux - a.x) * (ux - a.x) + (uy - a.y) * (uy - a.y)
-        val p2 = (ux - p.x) * (ux - p.x) + (uy - p.y) * (uy - p.y)
-        return p2 <= r2 + max(0.001f, r2 * 0.000001f)
-    }
-
-    private fun cross(a: PointF, b: PointF, c: PointF) =
-        (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
 
     fun restArray() = FloatArray(rest.size * 2).also { out ->
         rest.forEachIndexed { i, p -> out[i * 2] = p.x; out[i * 2 + 1] = p.y }
