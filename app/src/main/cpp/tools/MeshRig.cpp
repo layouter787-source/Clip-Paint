@@ -1,5 +1,6 @@
 #include "MeshRig.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <unordered_map>
 
