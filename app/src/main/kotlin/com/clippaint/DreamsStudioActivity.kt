@@ -31,6 +31,7 @@ private data class StudioClip(
     val frames: MutableMap<Int, MutableList<StudioStroke>> = mutableMapOf(),
     val keys: MutableList<StudioKey> = mutableListOf()
 ) {
+    private val evaluatedPoseBuffer = FloatArray(5)
     fun setKey(key: StudioKey) {
         keys.removeAll { it.frame == key.frame }
         keys.add(key)
@@ -46,9 +47,9 @@ private data class StudioClip(
     }
 
     fun poseAt(frame: Int): StudioPose {
-        val values = Native.animationEvaluatePose(id, frame, baseX, baseY, baseScale, baseRotation, baseOpacity)
-        return if (values.size >= 5) {
-            StudioPose(values[0], values[1], values[2], values[3], values[4])
+        val ok = Native.animationEvaluatePose(id, frame, baseX, baseY, baseScale, baseRotation, baseOpacity, evaluatedPoseBuffer)
+        return if (ok) {
+            StudioPose(evaluatedPoseBuffer[0], evaluatedPoseBuffer[1], evaluatedPoseBuffer[2], evaluatedPoseBuffer[3], evaluatedPoseBuffer[4])
         } else {
             StudioPose(baseX, baseY, baseScale, baseRotation, baseOpacity)
         }
