@@ -542,6 +542,7 @@ class DreamsStudioActivity : Activity() {
     }
 
     private fun save() {
+        saveNativeFrame()
         try {
             val root = JSONObject().put("fps", doc.fps).put("duration", doc.duration).put("currentFrame", doc.currentFrame)
             val tracks = JSONArray()
