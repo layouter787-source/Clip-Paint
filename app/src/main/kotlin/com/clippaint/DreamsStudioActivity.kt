@@ -96,6 +96,7 @@ class DreamsStudioActivity : Activity() {
     private lateinit var sourceProject: Project
     private var nativeFrame = -1
     private val frameExposureFiles = java.util.TreeMap<Int, String>()
+    private val frameThumbnails = LinkedHashMap<Int, Bitmap>()
     private var nativeFrameRevision = -1L
     private var loadedNativeFramePath: String? = null
     private var timelineLayoutDuration = -1
@@ -103,7 +104,8 @@ class DreamsStudioActivity : Activity() {
     private lateinit var timeline: StudioTimeline
     private lateinit var timelineScroll: HorizontalScrollView
     private lateinit var status: TextView
-    private val modeButtons = mutableMapOf<StudioMode, TextView>()
+    private lateinit var playbackButton: ImageButton
+    private val modeButtons = mutableMapOf<StudioMode, ImageButton>()
     private var mode = StudioMode.COMPOSE
     private var tool = StudioTool.DRAW
     private var panMode = false
@@ -145,6 +147,7 @@ class DreamsStudioActivity : Activity() {
         Native.animationClearAll()
         load()
         indexNativeFrameFiles()
+        loadFrameThumbnails()
         buildUi()
     }
 
@@ -182,11 +185,6 @@ class DreamsStudioActivity : Activity() {
         }, lp(40, 40))
         root.addView(top, LinearLayout.LayoutParams(-1, dp(46)))
 
-        status = label("", 9f, Color.rgb(145, 148, 150))
-        status.setPadding(dp(12), dp(3), dp(12), dp(3))
-        status.gravity = Gravity.CENTER_VERTICAL
-        root.addView(status, LinearLayout.LayoutParams(-1, dp(23)))
-
         // The drawing surface owns the whole stage. Floating tools do not consume canvas space.
         val stage = FrameLayout(this).apply {
             setBackgroundColor(Color.rgb(30, 31, 32))
@@ -199,6 +197,15 @@ class DreamsStudioActivity : Activity() {
         stage.addView(drawingCanvas, FrameLayout.LayoutParams(-1, -1))
         meshOverlay = MeshOverlayView(this, meshModel, { applyMeshDeformation() }, { saveMesh() })
         stage.addView(meshOverlay, FrameLayout.LayoutParams(-1, -1))
+
+        status = label("", 9f, Color.rgb(224, 225, 226), true).apply {
+            setPadding(dp(9), dp(6), dp(9), dp(6))
+            background = bg(Color.rgb(25, 26, 27), 14)
+            elevation = dp(4).toFloat()
+        }
+        stage.addView(status, FrameLayout.LayoutParams(WRAP, dp(26), Gravity.TOP or Gravity.END).apply {
+            topMargin = dp(8); rightMargin = dp(9)
+        })
 
         val rail = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -218,7 +225,7 @@ class DreamsStudioActivity : Activity() {
         railButton(R.drawable.ic_eraser, "Borracha", tool == StudioTool.ERASE) {
             tool = StudioTool.ERASE; Native.setTool(1); refresh()
         }
-        railButton(R.drawable.ic_move, "Mover e selecionar", tool == StudioTool.SELECT) {
+        railButton(R.drawable.ic_lasso, "Selecionar", tool == StudioTool.SELECT) {
             tool = StudioTool.SELECT; Native.setTool(3); refresh()
         }
         railButton(R.drawable.ic_finger, "Alternar deslocamento do canvas", panMode) {
@@ -259,8 +266,12 @@ class DreamsStudioActivity : Activity() {
         timelineHead.addView(iconBtn(R.drawable.ic_back, "Frame anterior") {
             doc.currentFrame = (doc.currentFrame - 1).coerceAtLeast(0); refresh()
         }, lp(34, 34))
-        val playButton = iconBtn(R.drawable.ic_history, "Reproduzir ou pausar") { togglePlayback() }
-        timelineHead.addView(playButton, lp(38, 34))
+        playbackButton = iconBtn(if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+            "Reproduzir ou pausar") { togglePlayback() }
+        timelineHead.addView(playbackButton, lp(38, 34))
+        timelineHead.addView(iconBtn(android.R.drawable.ic_media_next, "Próximo frame") {
+            doc.currentFrame = (doc.currentFrame + 1).coerceAtMost(doc.duration - 1); refresh()
+        }, lp(34, 34))
         timelineHead.addView(iconBtn(R.drawable.ic_plus, "Adicionar frame") { addFrame() }, lp(34, 34))
         timelineHead.addView(iconBtn(R.drawable.ic_duplicate, "Duplicar frame") { duplicateFrame() }, lp(34, 34))
         timelineHead.addView(iconBtn(R.drawable.ic_trash, "Eliminar frame") { deleteFrame() }, lp(34, 34))
@@ -280,40 +291,38 @@ class DreamsStudioActivity : Activity() {
         }, { clip ->
             if (doc.selectedIds.contains(clip.id)) doc.selectedIds.remove(clip.id) else doc.selectedIds.add(clip.id)
             refresh()
-        })
+        }, { frame -> thumbnailForFrame(frame) })
         timelineScroll.addView(timeline)
-        timelinePanel.addView(timelineScroll, LinearLayout.LayoutParams(-1, dp(112)))
-        root.addView(timelinePanel, LinearLayout.LayoutParams(-1, dp(164)).apply {
+        val timelineViewport = ScrollView(this).apply {
+            isFillViewport = false
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(timelineScroll, FrameLayout.LayoutParams(-1, dp(max(112, 25 + doc.tracks.size * 52))))
+        }
+        timelinePanel.addView(timelineViewport, LinearLayout.LayoutParams(-1, dp(120)))
+        root.addView(timelinePanel, LinearLayout.LayoutParams(-1, dp(172)).apply {
             setMargins(dp(7), dp(3), dp(7), dp(3))
         })
 
-        // Three clear workspace modes, with a small icon-first navigation strip.
+        // Modos de trabalho em ícones compactos, com rótulos acessíveis.
         val modes = LinearLayout(this).apply {
             gravity = Gravity.CENTER
             setPadding(dp(8), dp(2), dp(8), dp(3))
             setBackgroundColor(Color.rgb(18, 19, 20))
         }
         StudioMode.values().forEach { m ->
-            val b = TextView(this).apply {
-                text = when (m) {
-                    StudioMode.COMPOSE -> "✎  Compose"
-                    StudioMode.PERFORM -> "▶  Perform"
-                    StudioMode.KEYFRAME -> "◇  Keyframe"
-                }
-                gravity = Gravity.CENTER
-                textSize = 11f
-                setTextColor(Color.rgb(220, 221, 222))
-                setPadding(dp(8), 0, dp(8), 0)
-                background = ripple(bg(Color.rgb(35, 36, 37), 18), 0x22FFFFFF)
-                contentDescription = "Modo ${m.title}"
-                setOnClickListener { mode = m; refresh() }
+            val icon = when (m) {
+                StudioMode.COMPOSE -> R.drawable.ic_brush
+                StudioMode.PERFORM -> R.drawable.ic_finger
+                StudioMode.KEYFRAME -> R.drawable.ic_star
             }
+            val b = iconBtn(icon, "Modo ${m.title}") { mode = m; refresh() }
             modeButtons[m] = b
-            modes.addView(b, LinearLayout.LayoutParams(0, dp(38), 1f).apply {
-                setMargins(dp(4), 0, dp(4), 0)
+            modes.addView(b, LinearLayout.LayoutParams(dp(48), dp(38)).apply {
+                setMargins(dp(5), 0, dp(5), 0)
             })
         }
-        root.addView(modes, LinearLayout.LayoutParams(-1, dp(43)))
+
         setContentView(root)
 
         ensureClip()
@@ -470,6 +479,30 @@ class DreamsStudioActivity : Activity() {
         }
     }
 
+    private fun frameThumbnailFile(frame: Int): File {
+        if (frame <= 0) return sourceProject.thumb(this)
+        return File(File(sourceProject.dir(this), "animation/thumbnails"), "frame_%04d.png".format(frame + 1))
+    }
+
+    private fun loadFrameThumbnails() {
+        frameThumbnails.values.forEach { if (!it.isRecycled) it.recycle() }
+        frameThumbnails.clear()
+        val indices = (frameExposureFiles.keys + 0).distinct()
+        indices.forEach { frame ->
+            val file = frameThumbnailFile(frame)
+            if (file.isFile) {
+                runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()?.let {
+                    frameThumbnails[frame] = it
+                }
+            }
+        }
+    }
+
+    private fun thumbnailForFrame(frame: Int): Bitmap? {
+        val exposure = frameExposureFiles.floorEntry(frame)?.key ?: 0
+        return frameThumbnails[exposure] ?: frameThumbnails[0]
+    }
+
     private fun resolveNativeFrameSource(frame: Int): File {
         val exposure = frameExposureFiles.floorEntry(frame)?.value
         return if (exposure != null) File(exposure) else nativeFrameFile(0)
@@ -489,13 +522,21 @@ class DreamsStudioActivity : Activity() {
         nativeFrameRevision = runCatching { Native.docContentRevision() }.getOrDefault(currentRevision)
         loadedNativeFramePath = path
         frameExposureFiles[nativeFrame] = path
-        if (nativeFrame == 0) {
-            runCatching {
-                Native.saveThumbnail(sourceProject.thumb(this).absolutePath, 512)
-                sourceProject.modified = System.currentTimeMillis()
-                ProjectStore.save(this, sourceProject)
+        runCatching {
+            val previewFile = frameThumbnailFile(nativeFrame)
+            previewFile.parentFile?.mkdirs()
+            val size = if (nativeFrame == 0) 512 else 112
+            if (Native.saveThumbnail(previewFile.absolutePath, size)) {
+                BitmapFactory.decodeFile(previewFile.absolutePath)?.let { bitmap ->
+                    frameThumbnails.put(nativeFrame, bitmap)?.recycle()
+                }
             }
         }
+        if (nativeFrame == 0) {
+            sourceProject.modified = System.currentTimeMillis()
+            ProjectStore.save(this, sourceProject)
+        }
+        if (::timeline.isInitialized) timeline.invalidate()
         return true
     }
 
@@ -569,15 +610,22 @@ class DreamsStudioActivity : Activity() {
         if (::timeline.isInitialized) {
             if (timelineLayoutDuration != doc.duration || timelineLayoutTrackCount != doc.tracks.size) {
                 val timelineHeight = max(112, 25 + doc.tracks.size * 52)
-                timelineScroll.layoutParams = LinearLayout.LayoutParams(-1, dp(timelineHeight))
-                timeline.layoutParams = FrameLayout.LayoutParams(dp(92 + doc.duration * 20), dp(timelineHeight))
+                timelineScroll.layoutParams = FrameLayout.LayoutParams(-1, dp(timelineHeight))
+                timeline.layoutParams = FrameLayout.LayoutParams(dp(88 + doc.duration * 28), dp(timelineHeight))
                 timelineLayoutDuration = doc.duration
                 timelineLayoutTrackCount = doc.tracks.size
             }
             timeline.invalidate()
         }
-        if (::status.isInitialized) status.text = "${mode.title}   •   Frame ${doc.currentFrame + 1}/${doc.duration}   •   ${doc.fps} FPS   •   ${doc.tracks.size} faixas"
-        if (!playing) modeButtons.forEach { (m, b) -> b.background = ripple(bg(if (m == mode) Color.rgb(88, 91, 94) else Color.rgb(52, 54, 56), 9)) }
+        if (::status.isInitialized) status.text =
+            "${mode.title}  •  ${doc.currentFrame + 1}/${doc.duration}  •  ${doc.fps} FPS"
+        if (::playbackButton.isInitialized) {
+            playbackButton.setImageResource(if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
+            playbackButton.contentDescription = if (playing) "Pausar" else "Reproduzir"
+        }
+        if (!playing) modeButtons.forEach { (m, b) ->
+            b.background = ripple(bg(if (m == mode) Color.rgb(70, 73, 76) else Color.TRANSPARENT, 12), 0x22FFFFFF)
+        }
     }
 
 
@@ -915,16 +963,18 @@ class DreamsStudioActivity : Activity() {
         runCatching { Native.clearAnimationPose() }
         runCatching { Native.meshClear() }
         runCatching { Native.studioHistoryClear() }
+        frameThumbnails.values.forEach { if (!it.isRecycled) it.recycle() }
+        frameThumbnails.clear()
         super.onDestroy()
     }
 }
 
-private class StudioTimeline(ctx: Context, private val doc: StudioDocument, private val onSelect: (Int, StudioClip?, Int) -> Unit, private val onMultiSelect: (StudioClip) -> Unit) : View(ctx) {
+private class StudioTimeline(ctx: Context, private val doc: StudioDocument, private val onSelect: (Int, StudioClip?, Int) -> Unit, private val onMultiSelect: (StudioClip) -> Unit, private val thumbnailForFrame: (Int) -> Bitmap?) : View(ctx) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val labelWidth get() = dp(88)
     private val rulerHeight get() = dp(25)
     private val rowHeight get() = dp(52)
-    private val frameWidth get() = dp(20)
+    private val frameWidth get() = dp(28)
     private var downTime = 0L
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas); canvas.drawColor(Color.rgb(29, 30, 31))
@@ -956,31 +1006,45 @@ private class StudioTimeline(ctx: Context, private val doc: StudioDocument, priv
                     p.color = if (clip.id == doc.selectedClipId && local == doc.currentFrame - clip.start)
                         Color.rgb(92, 96, 99) else Color.rgb(62, 65, 67)
                     canvas.drawRoundRect(tile, dp(3).toFloat(), dp(3).toFloat(), p)
-                    val strokes = clip.frames[local]
-                    if (!strokes.isNullOrEmpty()) {
+                    val preview = thumbnailForFrame(clip.start + local)
+                    if (preview != null && !preview.isRecycled) {
                         canvas.save()
                         canvas.clipRect(tile)
-                        strokes.forEach { stroke ->
-                            if (stroke.points.size >= 2) {
-                                p.color = stroke.color
-                                p.strokeWidth = max(dp(1).toFloat(), stroke.width * min(tile.width() / docW, tile.height() / docH))
-                                p.strokeCap = Paint.Cap.ROUND
-                                p.strokeJoin = Paint.Join.ROUND
-                                p.style = Paint.Style.STROKE
-                                val path = Path()
-                                stroke.points.forEachIndexed { index, point ->
-                                    val px = tile.left + point.x / docW * tile.width()
-                                    val py = tile.top + point.y / docH * tile.height()
-                                    if (index == 0) path.moveTo(px, py) else path.lineTo(px, py)
-                                }
-                                canvas.drawPath(path, p)
-                                p.style = Paint.Style.FILL
-                            }
-                        }
+                        canvas.drawBitmap(preview, null, tile, p)
                         canvas.restore()
-                    } else if (local == 0) {
-                        p.color = Color.rgb(125, 128, 130)
-                        canvas.drawCircle(tile.centerX(), tile.centerY(), dp(1.5f).toFloat(), p)
+                        p.style = Paint.Style.STROKE
+                        p.strokeWidth = dp(0.8f).toFloat()
+                        p.color = if (clip.id == doc.selectedClipId && local == doc.currentFrame - clip.start)
+                            Color.rgb(245, 245, 242) else Color.rgb(52, 54, 56)
+                        canvas.drawRoundRect(tile, dp(3).toFloat(), dp(3).toFloat(), p)
+                        p.style = Paint.Style.FILL
+                    } else {
+                        val strokes = clip.frames[local]
+                        if (!strokes.isNullOrEmpty()) {
+                            canvas.save()
+                            canvas.clipRect(tile)
+                            strokes.forEach { stroke ->
+                                if (stroke.points.size >= 2) {
+                                    p.color = stroke.color
+                                    p.strokeWidth = max(dp(1).toFloat(), stroke.width * min(tile.width() / docW, tile.height() / docH))
+                                    p.strokeCap = Paint.Cap.ROUND
+                                    p.strokeJoin = Paint.Join.ROUND
+                                    p.style = Paint.Style.STROKE
+                                    val path = Path()
+                                    stroke.points.forEachIndexed { index, point ->
+                                        val px = tile.left + point.x / docW * tile.width()
+                                        val py = tile.top + point.y / docH * tile.height()
+                                        if (index == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                                    }
+                                    canvas.drawPath(path, p)
+                                    p.style = Paint.Style.FILL
+                                }
+                            }
+                            canvas.restore()
+                        } else if (local == 0) {
+                            p.color = Color.rgb(125, 128, 130)
+                            canvas.drawCircle(tile.centerX(), tile.centerY(), dp(1.5f).toFloat(), p)
+                        }
                     }
                 }
                 clip.keys.forEach { key ->
