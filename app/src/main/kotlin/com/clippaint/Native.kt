@@ -18,6 +18,8 @@ object Native {
     @JvmStatic external fun surfaceCreated(surface: Surface)
     @JvmStatic external fun surfaceDestroyed()
     @JvmStatic external fun requestRender()
+    @JvmStatic external fun setAnimationPose(x: Float, y: Float, scale: Float, rotationDegrees: Float, opacity: Float)
+    @JvmStatic external fun clearAnimationPose()
     @JvmStatic external fun setMargins(top: Float, bottom: Float)
     @JvmStatic external fun fitView()
     @JvmStatic external fun resetRotation()
