@@ -68,6 +68,8 @@ DocumentFrameSnapshot Document::captureFrame() const {
     snapshot.width = w_;
     snapshot.height = h_;
     snapshot.nextLayerId = nextLayerId_;
+    snapshot.floatingId = floatingId;
+    snapshot.floatBounds = floatBounds;
     return snapshot;
 }
 
@@ -77,11 +79,52 @@ bool Document::restoreFrame(const DocumentFrameSnapshot& snapshot) {
         return false;
     }
 
+    // If layer composition is unchanged, upload only tiles whose shared
+    // raster allocation differs. This avoids a full canvas recomposite on
+    // every cached frame switch.
+    bool incremental = state.layers.size() == snapshot.state.layers.size() &&
+        paperVisible == snapshot.paperVisible &&
+        paper.r == snapshot.paper.r && paper.g == snapshot.paper.g &&
+        paper.b == snapshot.paper.b && paper.a == snapshot.paper.a &&
+        floatingId == snapshot.floatingId &&
+        floatBounds.x0 == snapshot.floatBounds.x0 &&
+        floatBounds.y0 == snapshot.floatBounds.y0 &&
+        floatBounds.x1 == snapshot.floatBounds.x1 &&
+        floatBounds.y1 == snapshot.floatBounds.y1;
+
+    if (incremental) {
+        for (size_t layerIndex = 0; layerIndex < state.layers.size(); ++layerIndex) {
+            const Layer& current = state.layers[layerIndex];
+            const Layer& target = snapshot.state.layers[layerIndex];
+            if (current.id != target.id || current.visible != target.visible ||
+                current.opacity != target.opacity || current.blend != target.blend ||
+                current.tiles.size() != target.tiles.size()) {
+                incremental = false;
+                break;
+            }
+        }
+    }
+
+    std::vector<DirtyTile> changedTiles;
+    if (incremental) {
+        for (size_t layerIndex = 0; layerIndex < state.layers.size(); ++layerIndex) {
+            const Layer& current = state.layers[layerIndex];
+            const Layer& target = snapshot.state.layers[layerIndex];
+            for (size_t tileIndex = 0; tileIndex < current.tiles.size(); ++tileIndex) {
+                if (current.tiles[tileIndex].get() != target.tiles[tileIndex].get()) {
+                    changedTiles.push_back({target.id, static_cast<uint32_t>(tileIndex)});
+                }
+            }
+        }
+    }
+
     state = snapshot.state;
     state.active = clampi(state.active, 0, static_cast<int>(state.layers.size()) - 1);
     paper = snapshot.paper;
     paperVisible = snapshot.paperVisible;
     nextLayerId_ = std::max<uint32_t>(1, snapshot.nextLayerId);
+    floatingId = snapshot.floatingId;
+    floatBounds = snapshot.floatBounds;
 
     // Undo is intentionally reset when switching project documents, matching
     // the behavior of loading a .cpd from disk.
@@ -89,7 +132,16 @@ bool Document::restoreFrame(const DocumentFrameSnapshot& snapshot) {
     redo_.clear();
     dirtyTiles_.clear();
     dirtyTileKeys_.clear();
-    touch();
+
+    if (incremental) {
+        for (const DirtyTile& tile : changedTiles) {
+            const uint64_t key = (static_cast<uint64_t>(tile.layerId) << 32) | tile.index;
+            if (dirtyTileKeys_.insert(key).second) dirtyTiles_.push_back(tile);
+        }
+        ++contentRevision_;
+    } else {
+        touch(); // structural change: renderer performs a full synchronization
+    }
     return true;
 }
 

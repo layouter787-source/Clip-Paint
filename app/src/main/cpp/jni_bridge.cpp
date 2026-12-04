@@ -78,6 +78,10 @@ JF(jboolean, openProject)(JNIEnv* env, jclass, jstring path, jint w, jint h, jbo
     return Engine::get().openProject(toStd(env, path), w, h, transparent != 0, dpi) ? JNI_TRUE : JNI_FALSE;
 }
 
+JF(jboolean, openFrameProject)(JNIEnv* env, jclass, jstring path, jint w, jint h, jboolean transparent, jint dpi) {
+    return Engine::get().openFrameProject(toStd(env, path), w, h, transparent != 0, dpi) ? JNI_TRUE : JNI_FALSE;
+}
+
 JF(jboolean, saveProject)(JNIEnv* env, jclass, jstring path) {
     return Engine::get().saveProject(toStd(env, path)) ? JNI_TRUE : JNI_FALSE;
 }

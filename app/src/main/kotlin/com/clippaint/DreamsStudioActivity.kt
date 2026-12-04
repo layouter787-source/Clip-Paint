@@ -389,16 +389,23 @@ class DreamsStudioActivity : Activity() {
         val sourcePath = source.absolutePath
         val sourceChanged = loadedNativeFramePath != sourcePath
         if (sourceChanged) {
+            val firstFrame = nativeFrame < 0
             val opened = runCatching {
-                Native.openProject(sourcePath, sourceProject.w, sourceProject.h, sourceProject.transparent, sourceProject.dpi)
+                if (firstFrame) {
+                    Native.openProject(sourcePath, sourceProject.w, sourceProject.h, sourceProject.transparent, sourceProject.dpi)
+                } else {
+                    Native.openFrameProject(sourcePath, sourceProject.w, sourceProject.h, sourceProject.transparent, sourceProject.dpi)
+                }
             }.getOrDefault(false)
             if (!opened) {
                 toast("Não foi possível abrir o frame ${frame + 1}")
                 return
             }
             loadedNativeFramePath = sourcePath
-            Native.setMargins(0f, 0f)
-            Native.fitView()
+            if (nativeFrame < 0) {
+                Native.setMargins(0f, 0f)
+                Native.fitView()
+            }
         }
         nativeFrame = frame
         nativeFrameRevision = Native.docContentRevision()

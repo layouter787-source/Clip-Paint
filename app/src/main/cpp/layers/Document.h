@@ -54,6 +54,8 @@ struct DocumentFrameSnapshot {
     int width = 0;
     int height = 0;
     uint32_t nextLayerId = 1;
+    uint32_t floatingId = 0;
+    RectI floatBounds;
 };
 
 // Parametros de um "dab" (carimbo) do pincel.

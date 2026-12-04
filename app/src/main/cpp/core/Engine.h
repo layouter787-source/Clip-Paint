@@ -27,6 +27,7 @@ public:
     bool inited() const { return inited_; }
 
     bool openProject(const std::string& path, int w, int h, bool transparent, int dpi);
+    bool openFrameProject(const std::string& path, int w, int h, bool transparent, int dpi);
     bool saveProject(const std::string& path);
     bool exportPng(const std::string& path);
     bool saveThumbnail(const std::string& path, int maxSize);
@@ -48,6 +49,7 @@ private:
 
     void renderLoop();
     void frame();
+    bool openProjectInternal(const std::string& path, int w, int h, bool transparent, int dpi, bool preserveView);
     void cacheFrame(const std::string& path);
     bool restoreCachedFrame(const std::string& path);
     void touchFrameCache(const std::string& path);

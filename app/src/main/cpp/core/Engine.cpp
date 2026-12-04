@@ -59,6 +59,15 @@ void Engine::init(AAssetManager* mgr, const std::string& internalDir, const std:
 }
 
 bool Engine::openProject(const std::string& path, int w, int h, bool transparent, int dpi) {
+    return openProjectInternal(path, w, h, transparent, dpi, false);
+}
+
+bool Engine::openFrameProject(const std::string& path, int w, int h, bool transparent, int dpi) {
+    return openProjectInternal(path, w, h, transparent, dpi, true);
+}
+
+bool Engine::openProjectInternal(const std::string& path, int w, int h, bool transparent,
+                                 int dpi, bool preserveView) {
     {
         std::lock_guard<std::mutex> g(mtx);
         ed.cancelCanvasAction();
@@ -79,8 +88,14 @@ bool Engine::openProject(const std::string& path, int w, int h, bool transparent
         }
         ed.xform = LayerXform();
         ed.dpi = dpi;
-        ed.fitView();
-        needFit_ = true;
+        if (preserveView) {
+            // Frame documents in one animation share dimensions; retain the
+            // user's zoom and pan instead of refitting on every frame.
+            needFit_ = false;
+        } else {
+            ed.fitView();
+            needFit_ = true;
+        }
     }
     requestRender(20);
     return true;

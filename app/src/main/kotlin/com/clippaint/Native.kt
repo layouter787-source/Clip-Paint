@@ -13,6 +13,8 @@ object Native {
     // ---- ciclo de vida / projeto ----
     @JvmStatic external fun initEngine(assets: AssetManager, filesDir: String, extDir: String, density: Float)
     @JvmStatic external fun openProject(path: String, w: Int, h: Int, transparent: Boolean, dpi: Int): Boolean
+    /** Abre um frame do mesmo projecto preservando zoom e deslocamento do canvas. */
+    @JvmStatic external fun openFrameProject(path: String, w: Int, h: Int, transparent: Boolean, dpi: Int): Boolean
     @JvmStatic external fun saveProject(path: String): Boolean
     @JvmStatic external fun exportPng(path: String): Boolean
     @JvmStatic external fun saveThumbnail(path: String, maxSize: Int): Boolean
