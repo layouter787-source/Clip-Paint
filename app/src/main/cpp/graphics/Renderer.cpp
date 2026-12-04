@@ -430,7 +430,9 @@ void Renderer::drawCanvas(const Document& doc, const ViewState& view, float time
     } else {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     }
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, view.scale >= 4.0f ? GL_NEAREST : GL_LINEAR);
+    // Sempre usar interpolacao bilinear ao ampliar. GL_NEAREST expunha os texels
+    // a partir de 4x e fazia o canvas parecer pixelizado mesmo em desenhos de alta resolucao.
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glUseProgram(progScreen_);
     glUniform1i(glGetUniformLocation(progScreen_, "uTex"), 0);
     drawTexQuad(progScreen_, ndc, uvs);
