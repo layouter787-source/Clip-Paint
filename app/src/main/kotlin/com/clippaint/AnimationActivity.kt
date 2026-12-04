@@ -313,7 +313,7 @@ class AnimationActivity : Activity() {
                 val frame = AnimationFrame()
                 for (j in 0 until strokes.length()) {
                     val s = strokes.getJSONObject(j); val pts = s.optJSONArray("points") ?: JSONArray()
-                    val stroke = AnimationStroke(s.optInt("color", Color.BLACK), s.optFloat("width", 4f))
+                    val stroke = AnimationStroke(s.optInt("color", Color.BLACK), s.optDouble("width", 4.0).toFloat())
                     for (k in 0 until pts.length()) {
                         val p = pts.getJSONArray(k); stroke.points.add(PointF(p.getDouble(0).toFloat(), p.getDouble(1).toFloat()))
                     }
@@ -324,7 +324,7 @@ class AnimationActivity : Activity() {
             if (project.frames.isEmpty()) project.frames.add(AnimationFrame())
             project.currentFrame = o.optInt("currentFrame", 0).coerceIn(0, project.frameCount - 1)
             val ks = o.optJSONArray("keys") ?: JSONArray()
-            for (i in 0 until ks.length()) { val k=ks.getJSONObject(i); project.keys.add(AnimationKey(k.optInt("frame"),k.optFloat("x"),k.optFloat("y"),k.optFloat("rotation"),k.optFloat("scale",1f))) }
+            for (i in 0 until ks.length()) { val k=ks.getJSONObject(i); project.keys.add(AnimationKey(k.optInt("frame"),k.optDouble("x").toFloat(),k.optDouble("y").toFloat(),k.optDouble("rotation").toFloat(),k.optDouble("scale",1.0).toFloat())) }
             fun decodeBones(a: JSONArray?): List<AnimationBone> { val out=mutableListOf<AnimationBone>(); if(a!=null) for(i in 0 until a.length()) { val b=a.getJSONObject(i); out.add(AnimationBone(b.optString("name"),PointF(b.optDouble("sx").toFloat(),b.optDouble("sy").toFloat()),PointF(b.optDouble("ex").toFloat(),b.optDouble("ey").toFloat()))) }; return out }
             project.bones.clear(); project.bones.addAll(decodeBones(o.optJSONArray("bones")))
             project.restBones.clear(); project.restBones.addAll(decodeBones(o.optJSONArray("restBones")).ifEmpty { project.bones.map { it.copy(start=PointF(it.start.x,it.start.y),end=PointF(it.end.x,it.end.y)) } })
