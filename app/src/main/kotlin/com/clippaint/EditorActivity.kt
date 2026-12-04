@@ -109,7 +109,7 @@ class EditorActivity : Activity() {
             setTypeface(null, android.graphics.Typeface.BOLD)
             background = ripple(roundBg(T.SURFACE3, dp(16f).toFloat()))
             setPadding(dp(12f), dp(9f), dp(12f), dp(9f))
-            setOnClickListener { startActivity(Intent(this@EditorActivity, AnimationActivity::class.java)) }
+            setOnClickListener { startActivity(Intent(this@EditorActivity, DreamsStudioActivity::class.java)) }
             contentDescription = "Abrir espaço de animação"
         }
         topLeft = pill(home, layers, animation)
