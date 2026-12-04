@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <string>
 #include <sys/stat.h>
+#include <cerrno>
 
 namespace ClipPaint {
 
@@ -63,6 +64,12 @@ bool StudioHistory::loadProjectFile(const std::string& path, std::string& state)
     std::fclose(file);
     if (!read) state.clear();
     return read;
+}
+
+bool StudioHistory::deleteProjectFile(const std::string& path) {
+    if (path.empty()) return false;
+    if (std::remove(path.c_str()) == 0) return true;
+    return errno == ENOENT;
 }
 
 void StudioHistory::reset(std::string state) {

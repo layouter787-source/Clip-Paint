@@ -479,6 +479,9 @@ JF(jstring, studioLoadProject)(JNIEnv* env, jclass, jstring path) {
     std::string state;
     return StudioHistory::loadProjectFile(toStd(env, path), state) ? toJ(env, state) : nullptr;
 }
+JF(jboolean, studioDeleteProjectFile)(JNIEnv* env, jclass, jstring path) {
+    return StudioHistory::deleteProjectFile(toStd(env, path)) ? JNI_TRUE : JNI_FALSE;
+}
 JF(void, studioHistoryReset)(JNIEnv* env, jclass, jstring state) {
     StudioHistory::get().reset(toStd(env, state));
 }

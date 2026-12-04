@@ -17,6 +17,7 @@ public:
     static StudioHistory& get();
     static bool saveProjectFile(const std::string& path, const std::string& state);
     static bool loadProjectFile(const std::string& path, std::string& state);
+    static bool deleteProjectFile(const std::string& path);
     void reset(std::string state);
     void clear();
 

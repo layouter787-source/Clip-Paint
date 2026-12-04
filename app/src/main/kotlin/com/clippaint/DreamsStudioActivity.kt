@@ -470,8 +470,7 @@ class DreamsStudioActivity : Activity() {
     // ---------------------------------------------------------------- malha triangular
 
     private fun meshFile(key: String): File {
-        val dir = File(sourceProject.dir(this), "animation/meshes").apply { mkdirs() }
-        return File(dir, "mesh_$key.json")
+        return File(File(sourceProject.dir(this), "animation/meshes"), "mesh_$key.json")
     }
 
     private fun syncMeshForCurrentTarget() {
@@ -480,8 +479,9 @@ class DreamsStudioActivity : Activity() {
         saveMesh()
         meshModel = MeshModel()
         val file = meshFile(key)
-        if (file.exists()) {
-            runCatching { meshModel = MeshModel.fromJson(JSONObject(file.readText())) }
+        val content = Native.studioLoadProject(file.absolutePath)
+        if (content != null) {
+            runCatching { meshModel = MeshModel.fromJson(JSONObject(content)) }
                 .onFailure { toast("Não foi possível carregar a malha deste frame") }
         }
         meshTargetKey = key
@@ -493,9 +493,9 @@ class DreamsStudioActivity : Activity() {
         runCatching {
             val file = meshFile(meshTargetKey)
             if (meshModel.rest.isEmpty()) {
-                if (file.exists()) file.delete()
-            } else {
-                file.writeText(meshModel.toJson().toString())
+                Native.studioDeleteProjectFile(file.absolutePath)
+            } else if (!Native.studioSaveProject(file.absolutePath, meshModel.toJson().toString())) {
+                toast("Não foi possível guardar a malha.")
             }
         }.onFailure { toast("Erro ao guardar malha: ${it.message}") }
     }
