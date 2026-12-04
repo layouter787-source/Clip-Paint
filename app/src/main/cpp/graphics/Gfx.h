@@ -109,7 +109,7 @@ public:
     void beginFrame();
     void endFrame();
 
-    void syncDocument(const Document& doc, const LayerXform& xf);
+    void syncDocument(Document& doc, const LayerXform& xf);
     void drawCanvas(const Document& doc, const ViewState& view, float timeSec, bool showSelection,
                     float uiScale);
     // Textura RGBA8 pre-multiplicada (ex.: pre-visualizacao de pincel). Retorna 0 se falhar.
