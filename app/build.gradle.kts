@@ -6,6 +6,8 @@ plugins {
 android {
     namespace = "com.clippaint"
     compileSdk = 36
+    // Keep Gradle aligned with the NDK package installed by CI.
+    ndkVersion = "27.2.12479018"
 
     defaultConfig {
         applicationId = "com.clippaint"
