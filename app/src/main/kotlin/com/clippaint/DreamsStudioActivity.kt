@@ -149,72 +149,129 @@ class DreamsStudioActivity : Activity() {
     }
 
     private fun buildUi() {
-        window.statusBarColor = Color.rgb(28, 29, 30)
-        window.navigationBarColor = Color.rgb(28, 29, 30)
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.rgb(28, 29, 30)) }
-        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(5), dp(10), dp(5)); setBackgroundColor(Color.rgb(35, 36, 37)) }
-        top.addView(btn("‹", "Voltar") { finish() }, lp(42, 42))
-        val heading = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
-        heading.addView(label("CLIP PAINT", 11f, Color.WHITE, true))
-        heading.addView(label("STUDIO", 9f, Color.rgb(165, 167, 169), true))
-        top.addView(heading, LinearLayout.LayoutParams(0, dp(42), 1f))
-        top.addView(btn("↶", "Desfazer último comando da timeline ou do desenho") { undoAll() }, lp(38, 42))
-        top.addView(btn("↷", "Refazer último comando da timeline ou do desenho") { redoAll() }, lp(38, 42))
-        top.addView(btn("Guardar", "Guardar projeto") { if (save()) toast("Projeto guardado") }, lp(68, 42))
-        root.addView(top)
+        window.statusBarColor = Color.rgb(18, 19, 20)
+        window.navigationBarColor = Color.rgb(18, 19, 20)
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LOW_PROFILE
 
-        val stageContainer = FrameLayout(this)
-        drawingCanvas = CanvasView(this)
-        drawingCanvas.onTouchStart = {
-            if (playing) togglePlayback()
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(18, 19, 20))
+            clipChildren = false
         }
-        stageContainer.addView(drawingCanvas, FrameLayout.LayoutParams(-1, -1))
+
+        // Compact top bar: actions are icons, not oversized text buttons.
+        val top = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+            setBackgroundColor(Color.rgb(25, 26, 27))
+        }
+        top.addView(iconBtn(R.drawable.ic_back, "Voltar") { finish() }, lp(40, 40))
+        val titleBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(7), 0, 0, 0)
+        }
+        titleBox.addView(label("CLIP PAINT", 11f, Color.WHITE, true))
+        titleBox.addView(label("STUDIO", 8f, Color.rgb(145, 148, 150), true))
+        top.addView(titleBox, LinearLayout.LayoutParams(0, dp(40), 1f))
+        top.addView(iconBtn(R.drawable.ic_undo, "Desfazer") { undoAll() }, lp(38, 40))
+        top.addView(iconBtn(R.drawable.ic_redo, "Refazer") { redoAll() }, lp(38, 40))
+        top.addView(iconBtn(R.drawable.ic_save, "Guardar projeto") {
+            if (save()) toast("Projeto guardado")
+        }, lp(40, 40))
+        root.addView(top, LinearLayout.LayoutParams(-1, dp(46)))
+
+        status = label("", 9f, Color.rgb(145, 148, 150))
+        status.setPadding(dp(12), dp(3), dp(12), dp(3))
+        status.gravity = Gravity.CENTER_VERTICAL
+        root.addView(status, LinearLayout.LayoutParams(-1, dp(23)))
+
+        // The drawing surface owns the whole stage. Floating tools do not consume canvas space.
+        val stage = FrameLayout(this).apply {
+            setBackgroundColor(Color.rgb(30, 31, 32))
+            clipChildren = false
+        }
+        drawingCanvas = CanvasView(this).apply {
+            onTouchStart = { if (playing) togglePlayback() }
+            setBackgroundColor(Color.TRANSPARENT)
+        }
+        stage.addView(drawingCanvas, FrameLayout.LayoutParams(-1, -1))
         meshOverlay = MeshOverlayView(this, meshModel, { applyMeshDeformation() }, { saveMesh() })
-        stageContainer.addView(meshOverlay, FrameLayout.LayoutParams(-1, -1))
-        root.addView(stageContainer, LinearLayout.LayoutParams(-1, 0, 1f))
-        status = label("", 10f, Color.rgb(175, 177, 178))
-        status.setPadding(dp(12), dp(5), dp(12), dp(5))
-        root.addView(status)
+        stage.addView(meshOverlay, FrameLayout.LayoutParams(-1, -1))
 
-        val tools = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(7), dp(4), dp(7), dp(4)); setBackgroundColor(Color.rgb(35, 36, 37)) }
-        tools.addView(btn("Pincel", "Desenhar no canvas original") { tool = StudioTool.DRAW; Native.setTool(0); refresh() }, lp(62, 38))
-        tools.addView(btn("Apagar", "Borracha") { tool = StudioTool.ERASE; Native.setTool(1); refresh() }, lp(62, 38))
-        tools.addView(btn("Mover", "Selecionar e mover conteúdo") { tool = StudioTool.SELECT; Native.setTool(3); refresh() }, lp(58, 38))
-        tools.addView(btn(if (panMode) "Pan ✓" else "Pan", "Alternar deslocamento com um dedo; a caneta continua a desenhar") {
-            panMode = !panMode
-            Native.setFlag(2, !panMode)
-            refresh()
-        }, lp(52, 38))
-        tools.addView(btn("Cor", "Alterar cor") { cycleColor(); refresh() }, lp(44, 38))
-        tools.addView(btn("Tamanho", "Alterar tamanho do pincel") { brushSize = if (brushSize < 5f) 8f else if (brushSize < 10f) 14f else 4f; refresh() }, lp(66, 38))
-        tools.addView(btn("Malha", "Ferramentas de malha triangular e deformação") { showMeshMenu() }, lp(58, 38))
-        tools.addView(btn(if (doc.onion) "Onion ✓" else "Onion", "Alternar desenhos fantasma") { doc.onion = !doc.onion; refresh() }, lp(72, 38))
-        tools.addView(btn("＋", "Adicionar conteúdo") { showCreateMenu() }, lp(42, 38))
-        tools.addView(btn("Key", "Criar quadro-chave") { addKeyframe() }, lp(48, 38))
-        tools.addView(btn("FPS ${doc.fps}", "Alterar quadros por segundo") { doc.fps = when (doc.fps) { 8 -> 12; 12 -> 24; else -> 8 }; refresh() }, lp(58, 38))
-        root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(tools) })
-
-        val modes = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(dp(8), dp(5), dp(8), dp(5)); setBackgroundColor(Color.rgb(39, 40, 41)) }
-        StudioMode.values().forEach { m ->
-            val b = btn(m.title, "Modo ${m.title}") { mode = m; refresh() }
-            modeButtons[m] = b
-            modes.addView(b, LinearLayout.LayoutParams(0, dp(38), 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
+        val rail = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(3), dp(5), dp(3), dp(5))
+            background = bg(Color.rgb(31, 32, 33), 18)
+            elevation = dp(5).toFloat()
         }
-        root.addView(modes)
+        fun railButton(icon: Int, desc: String, active: Boolean = false, action: () -> Unit) {
+            val b = iconBtn(icon, desc, action, 42, 42)
+            b.background = ripple(bg(if (active) Color.rgb(67, 69, 71) else Color.TRANSPARENT, 12), 0x22FFFFFF)
+            rail.addView(b, lp(42, 42))
+        }
+        railButton(R.drawable.ic_brush, "Pincel", tool == StudioTool.DRAW) {
+            tool = StudioTool.DRAW; Native.setTool(0); refresh()
+        }
+        railButton(R.drawable.ic_eraser, "Borracha", tool == StudioTool.ERASE) {
+            tool = StudioTool.ERASE; Native.setTool(1); refresh()
+        }
+        railButton(R.drawable.ic_move, "Mover e selecionar", tool == StudioTool.SELECT) {
+            tool = StudioTool.SELECT; Native.setTool(3); refresh()
+        }
+        railButton(R.drawable.ic_finger, "Alternar deslocamento do canvas", panMode) {
+            panMode = !panMode; Native.setFlag(2, !panMode); refresh()
+        }
+        railButton(R.drawable.ic_palette, "Cor do pincel") { cycleColor(); refresh() }
+        railButton(R.drawable.ic_size, "Tamanho do pincel") {
+            brushSize = if (brushSize < 5f) 8f else if (brushSize < 10f) 14f else 4f
+            refresh()
+        }
+        railButton(R.drawable.ic_grid, "Ferramentas de malha") { showMeshMenu() }
+        railButton(R.drawable.ic_eye, "Alternar onion skin", doc.onion) {
+            doc.onion = !doc.onion; commitStudioHistory(); refresh()
+        }
+        stage.addView(rail, FrameLayout.LayoutParams(dp(48), WRAP, Gravity.START or Gravity.CENTER_VERTICAL).apply {
+            leftMargin = dp(10)
+        })
+        root.addView(stage, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        val timelineHead = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(3), dp(10), dp(3)); setBackgroundColor(Color.rgb(35, 36, 37)) }
-        timelineHead.addView(label("TIMELINE", 10f, Color.rgb(205, 206, 207), true), LinearLayout.LayoutParams(0, dp(32), 1f))
-        timelineHead.addView(btn("＋ Faixa", "Adicionar faixa") { doc.addTrack(); commitStudioHistory(); refresh() }, lp(72, 32))
-        timelineHead.addView(btn("−", "Remover faixa selecionada") { removeTrack(); refresh() }, lp(36, 32))
-        timelineHead.addView(btn(if (playing) "Ⅱ" else "▶", "Reproduzir ou pausar") { togglePlayback() }, lp(40, 32))
-        timelineHead.addView(btn("＋ Frame", "Adicionar frame ao flipbook") { addFrame() }, lp(68, 32))
-        timelineHead.addView(btn("Duplicar", "Duplicar frame atual") { duplicateFrame() }, lp(62, 32))
-        timelineHead.addView(btn("−", "Eliminar frame atual") { deleteFrame() }, lp(34, 32))
-        timelineHead.addView(btn("‹", "Frame anterior") { doc.currentFrame = (doc.currentFrame - 1).coerceAtLeast(0); refresh() }, lp(34, 32))
-        timelineHead.addView(btn("›", "Próximo frame") { doc.currentFrame = (doc.currentFrame + 1).coerceAtMost(doc.duration - 1); refresh() }, lp(34, 32))
-        root.addView(timelineHead)
+        // Timeline header and frame lanes, kept visible at the bottom like a compact animation desk.
+        val timelinePanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = bg(Color.rgb(25, 26, 27), 16)
+            setPadding(dp(6), dp(4), dp(6), dp(3))
+            elevation = dp(6).toFloat()
+        }
+        val timelineHead = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(3), 0, dp(3), 0)
+        }
+        timelineHead.addView(iconBtn(R.drawable.ic_layer_add, "Adicionar faixa") {
+            doc.addTrack(); commitStudioHistory(); refresh()
+        }, lp(38, 34))
+        timelineHead.addView(iconBtn(R.drawable.ic_minus, "Remover faixa") {
+            removeTrack(); refresh()
+        }, lp(34, 34))
+        timelineHead.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        timelineHead.addView(iconBtn(R.drawable.ic_back, "Frame anterior") {
+            doc.currentFrame = (doc.currentFrame - 1).coerceAtLeast(0); refresh()
+        }, lp(34, 34))
+        val playButton = iconBtn(R.drawable.ic_history, "Reproduzir ou pausar") { togglePlayback() }
+        timelineHead.addView(playButton, lp(38, 34))
+        timelineHead.addView(iconBtn(R.drawable.ic_plus, "Adicionar frame") { addFrame() }, lp(34, 34))
+        timelineHead.addView(iconBtn(R.drawable.ic_duplicate, "Duplicar frame") { duplicateFrame() }, lp(34, 34))
+        timelineHead.addView(iconBtn(R.drawable.ic_trash, "Eliminar frame") { deleteFrame() }, lp(34, 34))
+        timelineHead.addView(iconBtn(R.drawable.ic_more, "Opções da timeline") { showTimelineMenu() }, lp(34, 34))
+        timelinePanel.addView(timelineHead, LinearLayout.LayoutParams(-1, dp(36)))
 
-        timelineScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = true }
+        timelineScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            setBackgroundColor(Color.rgb(22, 23, 24))
+        }
         timeline = StudioTimeline(this, doc, { track, clip, frame ->
             doc.selectedTrack = track
             doc.selectedClipId = clip?.id ?: -1L
@@ -225,14 +282,76 @@ class DreamsStudioActivity : Activity() {
             refresh()
         })
         timelineScroll.addView(timeline)
-        root.addView(ScrollView(this).apply {
-            isFillViewport = false
-            addView(timelineScroll, FrameLayout.LayoutParams(-1, dp(190)))
-        }, LinearLayout.LayoutParams(-1, dp(190)))
+        timelinePanel.addView(timelineScroll, LinearLayout.LayoutParams(-1, dp(112)))
+        root.addView(timelinePanel, LinearLayout.LayoutParams(-1, dp(154)).apply {
+            setMargins(dp(7), dp(3), dp(7), dp(3))
+        })
+
+        // Three clear workspace modes, with a small icon-first navigation strip.
+        val modes = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(2), dp(8), dp(3))
+            setBackgroundColor(Color.rgb(18, 19, 20))
+        }
+        StudioMode.values().forEach { m ->
+            val icon = when (m) {
+                StudioMode.COMPOSE -> R.drawable.ic_brush
+                StudioMode.PERFORM -> R.drawable.ic_move
+                StudioMode.KEYFRAME -> R.drawable.ic_star
+            }
+            val b = TextView(this).apply {
+                text = when (m) {
+                    StudioMode.COMPOSE -> "✎  Compose"
+                    StudioMode.PERFORM -> "手  Perform"
+                    StudioMode.KEYFRAME -> "◇  Keyframe"
+                }
+                gravity = Gravity.CENTER
+                textSize = 11f
+                setTextColor(Color.rgb(220, 221, 222))
+                setPadding(dp(8), 0, dp(8), 0)
+                background = ripple(bg(Color.rgb(35, 36, 37), 18), 0x22FFFFFF)
+                contentDescription = "Modo ${m.title}"
+                setOnClickListener { mode = m; refresh() }
+            }
+            modeButtons[m] = b
+            modes.addView(b, LinearLayout.LayoutParams(0, dp(38), 1f).apply {
+                setMargins(dp(4), 0, dp(4), 0)
+            })
+        }
+        root.addView(modes, LinearLayout.LayoutParams(-1, dp(43)))
         setContentView(root)
+
         ensureClip()
         Native.studioHistoryReset(studioSnapshot())
         refresh()
+    }
+
+    private fun iconBtn(icon: Int, description: String, action: () -> Unit, width: Int = 40, height: Int = 40): ImageButton {
+        return ImageButton(this).apply {
+            setImageResource(icon)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(9), dp(9), dp(9), dp(9))
+            imageTintList = android.content.res.ColorStateList.valueOf(Color.rgb(226, 227, 228))
+            background = ripple(bg(Color.TRANSPARENT, 12), 0x22FFFFFF)
+            contentDescription = description
+            tooltipText = description
+            setOnClickListener { action() }
+            layoutParams = LinearLayout.LayoutParams(dp(width), dp(height)).apply {
+                setMargins(dp(1), dp(1), dp(1), dp(1))
+            }
+        }
+    }
+
+    private fun showTimelineMenu() {
+        val choices = arrayOf("FPS: ${doc.fps}", "Onion skin", "Adicionar conteúdo", "Guardar projeto")
+        AlertDialog.Builder(this).setTitle("Timeline").setItems(choices) { _, which ->
+            when (which) {
+                0 -> { doc.fps = when (doc.fps) { 8 -> 12; 12 -> 24; else -> 8 }; refresh() }
+                1 -> { doc.onion = !doc.onion; refresh() }
+                2 -> showCreateMenu()
+                3 -> if (save()) toast("Projeto guardado")
+            }
+        }.show()
     }
 
     private fun ensureClip() { if (doc.selectedClip == null) doc.addClip(ClipKind.FLIPBOOK) }
