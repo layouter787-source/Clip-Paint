@@ -42,6 +42,7 @@ object T {
 
 fun dp(ctx: Context, v: Float): Int = (v * ctx.resources.displayMetrics.density + 0.5f).toInt()
 fun View.dp(v: Float): Int = dp(context, v)
+@kotlin.jvm.JvmName("contextDp")
 fun Context.dp(v: Float): Int = dp(this, v)
 
 fun roundBg(color: Int, radiusPx: Float, strokeColor: Int = 0, strokePx: Int = 0): GradientDrawable {
