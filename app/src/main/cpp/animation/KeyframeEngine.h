@@ -4,6 +4,7 @@
 #include <map>
 #include <mutex>
 #include <unordered_map>
+#include <vector>
 
 namespace ClipPaint {
 
@@ -23,6 +24,9 @@ public:
     void clearClip(int64_t clipId);
     void setBasePose(int64_t clipId, const AnimationPose& pose);
     void setKeyframe(int64_t clipId, int frame, const AnimationPose& pose);
+    bool replaceClip(int64_t clipId, const AnimationPose& base,
+                     const std::vector<int>& frames,
+                     const std::vector<AnimationPose>& poses);
     void removeKeyframe(int64_t clipId, int frame);
     AnimationPose evaluate(int64_t clipId, int frame) const;
 

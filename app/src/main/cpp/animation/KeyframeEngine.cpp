@@ -52,6 +52,26 @@ void KeyframeEngine::setKeyframe(int64_t clipId, int frame, const AnimationPose&
     clips_[clipId].keys[frame] = pose;
 }
 
+bool KeyframeEngine::replaceClip(int64_t clipId, const AnimationPose& base,
+                                 const std::vector<int>& frames,
+                                 const std::vector<AnimationPose>& poses) {
+    if (!finitePose(base) || frames.size() != poses.size() || frames.size() > 20000) {
+        return false;
+    }
+
+    std::map<int, AnimationPose> replacement;
+    for (size_t i = 0; i < frames.size(); ++i) {
+        if (frames[i] < 0 || !finitePose(poses[i])) return false;
+        replacement.insert_or_assign(frames[i], poses[i]);
+    }
+
+    std::lock_guard<std::mutex> lock(mutex_);
+    ClipState& clip = clips_[clipId];
+    clip.base = base;
+    clip.keys = std::move(replacement);
+    return true;
+}
+
 void KeyframeEngine::removeKeyframe(int64_t clipId, int frame) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = clips_.find(clipId);
@@ -71,10 +91,13 @@ AnimationPose KeyframeEngine::evaluate(int64_t clipId, int frame) const {
     const AnimationPose& base = clipIt->second.base;
     const auto& keys = clipIt->second.keys;
     if (keys.empty()) return base;
+    if (frame < 0) return base;
     const auto after = keys.lower_bound(frame);
-    if (after == keys.begin()) return after->second;
     if (after == keys.end()) return std::prev(keys.end())->second;
     if (after->first == frame) return after->second;
+    // Before the first keyframe, preserve the clip's base transform rather
+    // than jumping early to the first animated pose.
+    if (after == keys.begin()) return base;
 
     const auto before = std::prev(after);
     const int span = after->first - before->first;

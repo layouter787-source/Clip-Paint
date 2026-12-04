@@ -44,11 +44,19 @@ private data class StudioClip(
     }
 
     fun syncNativeState() {
-        Native.animationClearClip(id)
-        syncNativeBasePose()
-        keys.forEach { key ->
-            Native.animationSetKeyframe(id, key.frame, key.x, key.y, key.scale, key.rotation, key.opacity)
+        val frames = IntArray(keys.size)
+        val packedPoses = FloatArray(keys.size * 5)
+        keys.forEachIndexed { index, key ->
+            frames[index] = key.frame
+            val offset = index * 5
+            packedPoses[offset] = key.x
+            packedPoses[offset + 1] = key.y
+            packedPoses[offset + 2] = key.scale
+            packedPoses[offset + 3] = key.rotation
+            packedPoses[offset + 4] = key.opacity
         }
+        Native.animationReplaceClip(id, baseX, baseY, baseScale, baseRotation,
+            baseOpacity, frames, packedPoses)
     }
 
     fun poseAt(frame: Int): StudioPose {
@@ -115,8 +123,13 @@ class DreamsStudioActivity : Activity() {
             val now = System.nanoTime()
             val elapsed = if (playbackTickNanos == 0L) 0L else (now - playbackTickNanos).coerceAtLeast(0L)
             playbackTickNanos = now
-            doc.currentFrame = Native.timelineAdvance(doc.duration, doc.fps, elapsed)
-            refresh()
+            val nextFrame = Native.timelineAdvance(doc.duration, doc.fps, elapsed)
+            // Handler callbacks may arrive faster than the selected FPS. Do
+            // not refresh the whole Studio UI until the integer frame changes.
+            if (nextFrame != doc.currentFrame) {
+                doc.currentFrame = nextFrame
+                refresh()
+            }
             val framePeriodNanos = 1_000_000_000L / doc.fps.coerceIn(1, 60)
             val workNanos = (System.nanoTime() - now).coerceAtLeast(0L)
             val remainingNanos = (framePeriodNanos - workNanos).coerceAtLeast(0L)

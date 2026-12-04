@@ -59,6 +59,8 @@ object Native {
     @JvmStatic external fun animationSetBasePose(clipId: Long, x: Float, y: Float, scale: Float, rotation: Float, opacity: Float)
     @JvmStatic external fun animationSetKeyframe(clipId: Long, frame: Int, x: Float, y: Float, scale: Float, rotation: Float, opacity: Float)
     @JvmStatic external fun animationRemoveKeyframe(clipId: Long, frame: Int)
+    /** Substitui base + todos os keyframes numa única passagem JNI. Cada pose contém 5 floats. */
+    @JvmStatic external fun animationReplaceClip(clipId: Long, baseX: Float, baseY: Float, baseScale: Float, baseRotation: Float, baseOpacity: Float, frames: IntArray, packedPoses: FloatArray): Boolean
     @JvmStatic external fun animationEvaluatePose(clipId: Long, frame: Int, outPose: FloatArray): Boolean
 
     // ---- estado (consultado por polling) ----
