@@ -215,7 +215,7 @@ class DreamsStudioActivity : Activity() {
             elevation = dp(5).toFloat()
         }
         fun railButton(icon: Int, desc: String, active: Boolean = false, action: () -> Unit) {
-            val b = iconBtn(icon, desc, action, 42, 42)
+            val b = iconBtn(icon, desc, 42, 42, action)
             b.background = ripple(bg(if (active) Color.rgb(67, 69, 71) else Color.TRANSPARENT, 12), 0x22FFFFFF)
             rail.addView(b, lp(42, 42))
         }
@@ -330,7 +330,7 @@ class DreamsStudioActivity : Activity() {
         refresh()
     }
 
-    private fun iconBtn(icon: Int, description: String, action: () -> Unit, width: Int = 40, height: Int = 40): ImageButton {
+    private fun iconBtn(icon: Int, description: String, width: Int = 40, height: Int = 40, action: () -> Unit): ImageButton {
         return ImageButton(this).apply {
             setImageResource(icon)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
