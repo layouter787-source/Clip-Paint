@@ -679,6 +679,7 @@ class DreamsStudioActivity : Activity() {
             return
         }
         Native.undo()
+        runCatching { meshModel.reloadFromNative(); saveMesh() }
         Native.requestRender()
         refresh()
     }
@@ -690,6 +691,7 @@ class DreamsStudioActivity : Activity() {
             return
         }
         Native.redo()
+        runCatching { meshModel.reloadFromNative(); saveMesh() }
         Native.requestRender()
         refresh()
     }

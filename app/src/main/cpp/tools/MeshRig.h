@@ -26,6 +26,7 @@ public:
     void beginEdit();
     bool commitEdit();
     void cancelEdit();
+    bool clearUndoable();
     bool bindToCurrentPose();
     bool undo();
     bool redo();

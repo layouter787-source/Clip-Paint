@@ -31,7 +31,7 @@ class MeshModel {
     val isUsable: Boolean get() = rest.size >= 3 && triangles.isNotEmpty()
 
     fun clear() {
-        Native.meshClear()
+        Native.meshClearUndoable()
         rest.clear()
         posed.clear()
         triangles.clear()
@@ -68,25 +68,11 @@ class MeshModel {
     }
     fun reloadFromNative() = pullNative()
 
-    private fun pushNative() {
-        Native.meshClear()
-        if (rest.isEmpty() || triangles.isEmpty()) return
-        val vertices = FloatArray(rest.size * 4)
-        rest.indices.forEach { i ->
-            vertices[i * 4] = rest[i].x; vertices[i * 4 + 1] = rest[i].y
-            vertices[i * 4 + 2] = posed[i].x; vertices[i * 4 + 3] = posed[i].y
-        }
-        Native.meshReplace(vertices, triangleArray())
-    }
-
     fun bindToCurrentPose() {
-        rest.clear()
-        posed.forEach { rest.add(PointF(it.x, it.y)) }
-        pushNative()
+        if (Native.meshBindToCurrentPose()) pullNative()
     }
 
     fun createGrid(left: Float, top: Float, right: Float, bottom: Float, requestedSpacing: Float): Float {
-        clear()
         if (!Native.meshGenerateGrid(left, top, right, bottom, requestedSpacing)) return requestedSpacing
         pullNative()
         return requestedSpacing
@@ -180,6 +166,7 @@ class MeshOverlayView(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
+                Native.meshBeginEdit()
                 downDoc = doc(event.x, event.y)
                 lastDoc = PointF(downDoc.x, downDoc.y)
                 changed = false
@@ -221,14 +208,30 @@ class MeshOverlayView(
                 invalidate()
                 return true
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+            MotionEvent.ACTION_UP -> {
+                var commit = changed
                 if (changed && mode != MeshEditMode.ADD && model.isUsable) {
                     if (onCommitDeformation()) {
                         model.bindToCurrentPose()
-                        onMeshChanged()
+                    } else {
+                        commit = false
                     }
                 }
-                if (mode == MeshEditMode.ADD && changed) onMeshChanged()
+                if (commit) {
+                    Native.meshCommitEdit()
+                    onMeshChanged()
+                } else {
+                    Native.meshCancelEdit()
+                    model.reloadFromNative()
+                }
+                draggedIndex = -1
+                changed = false
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                Native.meshCancelEdit()
+                model.reloadFromNative()
                 draggedIndex = -1
                 changed = false
                 invalidate()

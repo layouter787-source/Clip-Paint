@@ -7,7 +7,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_clippaint_Native_meshClear(JNIEnv*,jc
     Engine& e=Engine::get();std::lock_guard<std::mutex> g(e.mtx);MeshRigEngine::get().clear();
 }
 extern "C" JNIEXPORT jboolean JNICALL Java_com_clippaint_Native_meshGenerateGrid(JNIEnv*,jclass,jfloat l,jfloat t,jfloat r,jfloat b,jfloat spacing){
-    Engine& e=Engine::get();bool ok;{std::lock_guard<std::mutex> g(e.mtx);ok=MeshRigEngine::get().generateGrid(l,t,r,b,spacing);}if(ok)e.requestRender();return ok?JNI_TRUE:JNI_FALSE;
+    Engine& e=Engine::get();bool ok;{std::lock_guard<std::mutex> g(e.mtx);ok=MeshRigEngine::get().generateGrid(l,t,r,b,spacing);if(ok)e.ed.doc.clearRedoHistory();}if(ok)e.requestRender();return ok?JNI_TRUE:JNI_FALSE;
 }
 extern "C" JNIEXPORT jboolean JNICALL Java_com_clippaint_Native_meshAddPoint(JNIEnv*,jclass,jfloat x,jfloat y){
     Engine& e=Engine::get();bool ok;{std::lock_guard<std::mutex> g(e.mtx);ok=MeshRigEngine::get().addPoint(x,y);}if(ok)e.requestRender();return ok?JNI_TRUE:JNI_FALSE;
@@ -26,6 +26,28 @@ extern "C" JNIEXPORT jfloatArray JNICALL Java_com_clippaint_Native_meshVertices(
 extern "C" JNIEXPORT jintArray JNICALL Java_com_clippaint_Native_meshTriangles(JNIEnv* env,jclass){
     Engine& e=Engine::get();MeshSnapshot s;{std::lock_guard<std::mutex> g(e.mtx);s=MeshRigEngine::get().snapshot();}
     jintArray out=env->NewIntArray((jsize)s.triangles.size());if(out&&!s.triangles.empty())env->SetIntArrayRegion(out,0,(jsize)s.triangles.size(),s.triangles.data());return out;
+}
+extern "C" JNIEXPORT jboolean JNICALL Java_com_clippaint_Native_meshClearUndoable(JNIEnv*,jclass){
+    Engine& e=Engine::get(); bool ok;
+    { std::lock_guard<std::mutex> g(e.mtx); ok=MeshRigEngine::get().clearUndoable(); if(ok)e.ed.doc.clearRedoHistory(); }
+    if(ok)e.requestRender(); return ok?JNI_TRUE:JNI_FALSE;
+}
+extern "C" JNIEXPORT void JNICALL Java_com_clippaint_Native_meshBeginEdit(JNIEnv*,jclass){
+    Engine& e=Engine::get(); std::lock_guard<std::mutex> g(e.mtx); MeshRigEngine::get().beginEdit();
+}
+extern "C" JNIEXPORT jboolean JNICALL Java_com_clippaint_Native_meshCommitEdit(JNIEnv*,jclass){
+    Engine& e=Engine::get(); bool ok;
+    { std::lock_guard<std::mutex> g(e.mtx); ok=MeshRigEngine::get().commitEdit(); if(ok)e.ed.doc.clearRedoHistory(); }
+    if(ok)e.requestRender(); return ok?JNI_TRUE:JNI_FALSE;
+}
+extern "C" JNIEXPORT void JNICALL Java_com_clippaint_Native_meshCancelEdit(JNIEnv*,jclass){
+    Engine& e=Engine::get(); { std::lock_guard<std::mutex> g(e.mtx); MeshRigEngine::get().cancelEdit(); }
+    e.requestRender();
+}
+extern "C" JNIEXPORT jboolean JNICALL Java_com_clippaint_Native_meshBindToCurrentPose(JNIEnv*,jclass){
+    Engine& e=Engine::get(); bool ok;
+    { std::lock_guard<std::mutex> g(e.mtx); ok=MeshRigEngine::get().bindToCurrentPose(); if(ok && !MeshRigEngine::get().commitEdit()){} }
+    if(ok)e.requestRender(); return ok?JNI_TRUE:JNI_FALSE;
 }
 extern "C" JNIEXPORT jboolean JNICALL Java_com_clippaint_Native_meshSave(JNIEnv* env,jclass,jstring path){
     if(!path) return JNI_FALSE;
@@ -49,5 +71,5 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_clippaint_Native_meshLoad(JNIEnv*
 extern "C" JNIEXPORT jboolean JNICALL Java_com_clippaint_Native_meshReplace(JNIEnv* env,jclass,jfloatArray vertices,jintArray triangles){
     if(!vertices||!triangles)return JNI_FALSE;jsize vn=env->GetArrayLength(vertices),tn=env->GetArrayLength(triangles);if(vn%4||vn>2400||tn%3)return JNI_FALSE;
     std::vector<float> v((size_t)vn);std::vector<int> t((size_t)tn);env->GetFloatArrayRegion(vertices,0,vn,v.data());std::vector<jint> raw((size_t)tn);env->GetIntArrayRegion(triangles,0,tn,raw.data());for(jsize i=0;i<tn;++i)t[(size_t)i]=(int)raw[(size_t)i];
-    Engine& e=Engine::get();bool ok;{std::lock_guard<std::mutex> g(e.mtx);ok=MeshRigEngine::get().replace(v,t);}return ok?JNI_TRUE:JNI_FALSE;
+    Engine& e=Engine::get();bool ok;{std::lock_guard<std::mutex> g(e.mtx);ok=MeshRigEngine::get().replace(v,t);if(ok)e.ed.doc.clearRedoHistory();}return ok?JNI_TRUE:JNI_FALSE;
 }

@@ -6,6 +6,7 @@
 #include "core/Engine.h"
 #include "ui/BrushPreview.h"
 #include "animation/StudioHistory.h"
+#include "tools/MeshRig.h"
 
 using namespace ClipPaint;
 
@@ -192,6 +193,8 @@ JF(void, undo)(JNIEnv*, jclass) {
     const auto action = StudioHistory::get().lastUndoAction();
     if (action == StudioHistory::Raster || action == StudioHistory::None) {
         { LOCK(); if (E.ed.doc.canUndo()) E.ed.undo(); }
+    } else if (action == StudioHistory::Mesh) {
+        { LOCK(); MeshRigEngine::get().undo(); }
     }
     Engine::get().requestRender();
 }
@@ -199,6 +202,8 @@ JF(void, redo)(JNIEnv*, jclass) {
     const auto action = StudioHistory::get().lastRedoAction();
     if (action == StudioHistory::Raster || action == StudioHistory::None) {
         { LOCK(); if (E.ed.doc.canRedo()) E.ed.redo(); }
+    } else if (action == StudioHistory::Mesh) {
+        { LOCK(); MeshRigEngine::get().redo(); }
     }
     Engine::get().requestRender();
 }
