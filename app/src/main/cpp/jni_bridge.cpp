@@ -99,6 +99,14 @@ JF(void, surfaceDestroyed)(JNIEnv*, jclass) { Engine::get().surfaceDestroyed(); 
 
 JF(void, requestRender)(JNIEnv*, jclass) { Engine::get().requestRender(12); }
 
+JF(void, setAnimationPose)(JNIEnv*, jclass, jfloat x, jfloat y, jfloat scale, jfloat rotation, jfloat opacity) {
+    Engine::get().setAnimationPose(x, y, scale, rotation, opacity);
+}
+
+JF(void, clearAnimationPose)(JNIEnv*, jclass) {
+    Engine::get().clearAnimationPose();
+}
+
 JF(void, setMargins)(JNIEnv*, jclass, jfloat top, jfloat bottom) { Engine::get().setMargins(top, bottom); }
 
 JF(void, fitView)(JNIEnv*, jclass) {
