@@ -226,7 +226,10 @@ class AnimationActivity : Activity() {
         project.keys.removeAll { it.frame == project.currentFrame }
         project.keys.add(AnimationKey(project.currentFrame, pose.x, pose.y, pose.rotation, pose.scale))
         project.keys.sortBy { it.frame }
-        stage.invalidate(); toast("Keyframe criado no frame ${project.currentFrame + 1}")
+        project.boneKeys.removeAll { it.frame == project.currentFrame }
+        project.boneKeys.add(AnimationBoneKey(project.currentFrame, project.bones.map { it.copy(start=PointF(it.start.x,it.start.y), end=PointF(it.end.x,it.end.y)) }))
+        project.boneKeys.sortBy { it.frame }
+        stage.invalidate(); toast("Keyframe de transformação e rig criado no frame ${project.currentFrame + 1}")
     }
 
     private fun adjustPose(dx: Float = 0f, dr: Float = 0f, ds: Float = 0f) {
@@ -272,9 +275,12 @@ class AnimationActivity : Activity() {
         val keys = JSONArray()
         project.keys.forEach { keys.put(JSONObject().put("frame", it.frame).put("x", it.x).put("y", it.y).put("rotation", it.rotation).put("scale", it.scale)) }
         root.put("keys", keys)
-        val bones = JSONArray()
-        project.bones.forEach { bones.put(JSONObject().put("name", it.name).put("sx", it.start.x).put("sy", it.start.y).put("ex", it.end.x).put("ey", it.end.y)) }
-        root.put("bones", bones)
+        fun encodeBones(items: List<AnimationBone>): JSONArray { val a=JSONArray(); items.forEach { a.put(JSONObject().put("name",it.name).put("sx",it.start.x).put("sy",it.start.y).put("ex",it.end.x).put("ey",it.end.y)) }; return a }
+        root.put("bones", encodeBones(project.bones))
+        root.put("restBones", encodeBones(project.restBones))
+        val boneKeys = JSONArray()
+        project.boneKeys.forEach { boneKeys.put(JSONObject().put("frame",it.frame).put("bones",encodeBones(it.bones))) }
+        root.put("boneKeys",boneKeys)
         val dir = File(filesDir, "animations").apply { mkdirs() }
         File(dir, "clip_animation.json").writeText(root.toString())
     }
@@ -304,9 +310,11 @@ class AnimationActivity : Activity() {
             project.currentFrame = o.optInt("currentFrame", 0).coerceIn(0, project.frameCount - 1)
             val ks = o.optJSONArray("keys") ?: JSONArray()
             for (i in 0 until ks.length()) { val k=ks.getJSONObject(i); project.keys.add(AnimationKey(k.optInt("frame"),k.optFloat("x"),k.optFloat("y"),k.optFloat("rotation"),k.optFloat("scale",1f))) }
-            val bs = o.optJSONArray("bones") ?: JSONArray()
-            project.bones.clear()
-            for (i in 0 until bs.length()) { val b=bs.getJSONObject(i); project.bones.add(AnimationBone(b.optString("name"),PointF(b.optDouble("sx").toFloat(),b.optDouble("sy").toFloat()),PointF(b.optDouble("ex").toFloat(),b.optDouble("ey").toFloat()))) }
+            fun decodeBones(a: JSONArray?): List<AnimationBone> { val out=mutableListOf<AnimationBone>(); if(a!=null) for(i in 0 until a.length()) { val b=a.getJSONObject(i); out.add(AnimationBone(b.optString("name"),PointF(b.optDouble("sx").toFloat(),b.optDouble("sy").toFloat()),PointF(b.optDouble("ex").toFloat(),b.optDouble("ey").toFloat()))) }; return out }
+            project.bones.clear(); project.bones.addAll(decodeBones(o.optJSONArray("bones")))
+            project.restBones.clear(); project.restBones.addAll(decodeBones(o.optJSONArray("restBones")).ifEmpty { project.bones.map { it.copy(start=PointF(it.start.x,it.start.y),end=PointF(it.end.x,it.end.y)) } })
+            project.boneKeys.clear(); val bks=o.optJSONArray("boneKeys") ?: JSONArray()
+            for(i in 0 until bks.length()) { val k=bks.getJSONObject(i); project.boneKeys.add(AnimationBoneKey(k.optInt("frame"),decodeBones(k.optJSONArray("bones")))) }
         } catch (_: Exception) { toast("Não foi possível ler a animação anterior") }
     }
 
@@ -335,6 +343,7 @@ private data class AnimationFrame(val strokes: MutableList<AnimationStroke> = mu
 }
 private data class AnimationKey(val frame: Int, val x: Float, val y: Float, val rotation: Float, val scale: Float)
 private data class AnimationBone(val name: String, val start: PointF, val end: PointF)
+private data class AnimationBoneKey(val frame: Int, val bones: List<AnimationBone>)
 private data class AnimationPose(val x: Float = 0f, val y: Float = 0f, val rotation: Float = 0f, val scale: Float = 1f)
 private class AnimationDocument {
     val frames = mutableListOf(AnimationFrame())
@@ -347,7 +356,8 @@ private class AnimationDocument {
         AnimationBone("Foot", PointF(.40f,.80f), PointF(.32f,.82f))
     )
     // Posições originais (bind pose) usadas para deformar o desenho inteiro.
-    val restBones = bones.map { AnimationBone(it.name, PointF(it.start.x,it.start.y), PointF(it.end.x,it.end.y)) }
+    val restBones = bones.map { AnimationBone(it.name, PointF(it.start.x,it.start.y), PointF(it.end.x,it.end.y)) }.toMutableList()
+    val boneKeys = mutableListOf<AnimationBoneKey>()
     var currentFrame = 0
     val frameCount get() = frames.size
 
@@ -355,12 +365,25 @@ private class AnimationDocument {
      * Skinning 2D por pesos suaves: cada ponto do traço recebe influência de
      * todos os ossos próximos. Não divide o personagem em sprites/peças.
      */
-    fun deform(point: PointF): PointF {
-        if (bones.isEmpty() || restBones.isEmpty()) return PointF(point.x, point.y)
+    fun bonesAt(frame: Int): List<AnimationBone> {
+        if (boneKeys.isEmpty()) return bones
+        val before=boneKeys.filter { it.frame<=frame }.maxByOrNull { it.frame }
+        val after=boneKeys.filter { it.frame>=frame }.minByOrNull { it.frame }
+        if(before==null) return after!!.bones
+        if(after==null) return before.bones
+        if(before.frame==after.frame) return before.bones
+        val t=(frame-before.frame).toFloat()/(after.frame-before.frame)
+        return before.bones.mapIndexed { i,a -> val b=after.bones.getOrNull(i) ?: a
+            AnimationBone(a.name,PointF(lerp(a.start.x,b.start.x,t),lerp(a.start.y,b.start.y,t)),PointF(lerp(a.end.x,b.end.x,t),lerp(a.end.y,b.end.y,t))) }
+    }
+
+    fun deform(point: PointF, frame: Int): PointF {
+        val posedBones=bonesAt(frame)
+        if (posedBones.isEmpty() || restBones.isEmpty()) return PointF(point.x, point.y)
         var sumX = 0f; var sumY = 0f; var total = 0f
-        for (i in bones.indices) {
+        for (i in posedBones.indices) {
             val rest = restBones.getOrNull(i) ?: continue
-            val posed = bones.getOrNull(i) ?: continue
+            val posed = posedBones.getOrNull(i) ?: continue
             val rx = rest.end.x - rest.start.x
             val ry = rest.end.y - rest.start.y
             val px = posed.end.x - posed.start.x
@@ -442,14 +465,15 @@ private class AnimationStage(ctx: android.content.Context, private val doc: Anim
         if (stroke.points.isEmpty()) return
         paint.color=Color.argb(alpha, Color.red(stroke.color), Color.green(stroke.color), Color.blue(stroke.color)); paint.strokeWidth=stroke.width*resources.displayMetrics.density
         paint.style=Paint.Style.STROKE
-        val first = doc.deform(stroke.points[0])
+        val first = doc.deform(stroke.points[0], doc.currentFrame)
         val path=Path(); path.moveTo(board.left+first.x*board.width(),board.top+first.y*board.height())
-        for(i in 1 until stroke.points.size) { val p=doc.deform(stroke.points[i]); path.lineTo(board.left+p.x*board.width(),board.top+p.y*board.height()) }
+        for(i in 1 until stroke.points.size) { val p=doc.deform(stroke.points[i], doc.currentFrame); path.lineTo(board.left+p.x*board.width(),board.top+p.y*board.height()) }
         if(stroke.points.size==1) canvas.drawCircle(board.left+first.x*board.width(),board.top+first.y*board.height(),paint.strokeWidth/2,paint) else canvas.drawPath(path,paint)
     }
 
     private fun drawRig(canvas: Canvas) {
-        for ((i,b) in doc.bones.withIndex()) {
+        val rig = doc.bonesAt(doc.currentFrame)
+        for ((i,b) in rig.withIndex()) {
             val sx=board.left+b.start.x*board.width(); val sy=board.top+b.start.y*board.height()
             val ex=board.left+b.end.x*board.width(); val ey=board.top+b.end.y*board.height()
             paint.color=Color.rgb(30,120,210); paint.strokeWidth=dp(5).toFloat(); paint.style=Paint.Style.STROKE
