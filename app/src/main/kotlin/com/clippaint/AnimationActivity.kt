@@ -2,6 +2,9 @@ package com.clippaint
 
 import android.app.Activity
 import android.graphics.*
+import java.io.FileOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -27,6 +30,7 @@ class AnimationActivity : Activity() {
     private var mode = AnimationMode.DRAW
     private val handler = Handler(Looper.getMainLooper())
     private var playing = false
+    private var onionSkin = true
     private var fps = 12
     private val project = AnimationDocument()
     private val tick = object : Runnable {
@@ -87,6 +91,11 @@ class AnimationActivity : Activity() {
         }
         val controls = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         controls.addView(action("＋ Frame", "Adicionar frame") { addFrame() }, lp(88, 42))
+        controls.addView(action("−", "Eliminar frame atual") { deleteFrame() }, lp(42, 42))
+        controls.addView(action("Onion", "Ativar ou desativar onion skin") {
+            onionSkin = !onionSkin; stage.onionSkin = onionSkin; stage.invalidate(); refreshStatus()
+        }, lp(62, 42))
+        controls.addView(action("PNG ZIP", "Exportar sequência PNG") { exportPngSequence() }, lp(76, 42))
         controls.addView(action("◀", "Frame anterior") { step(-1) }, lp(42, 42))
         controls.addView(action("▶", "Reproduzir / pausar") { togglePlay() }, lp(48, 42))
         controls.addView(action("▶|", "Próximo frame") { step(1) }, lp(48, 42))
@@ -150,6 +159,39 @@ class AnimationActivity : Activity() {
         project.frames.add(insert, copy)
         project.currentFrame = insert
         stage.invalidate(); refreshTimeline(); refreshStatus()
+    }
+
+    private fun deleteFrame() {
+        if (project.frameCount <= 1) { toast("O projeto precisa de pelo menos um frame"); return }
+        project.frames.removeAt(project.currentFrame)
+        project.keys.removeAll { it.frame == project.currentFrame }
+        project.keys.replaceAll { k -> if (k.frame > project.currentFrame) k.copy(frame = k.frame - 1) else k }
+        project.currentFrame = project.currentFrame.coerceAtMost(project.frameCount - 1)
+        stage.invalidate(); refreshTimeline(); refreshStatus()
+    }
+
+    private fun exportPngSequence() {
+        try {
+            val dir = File(getExternalFilesDir(null), "exports").apply { mkdirs() }
+            val zipFile = File(dir, "clip_paint_frames.zip")
+            val oldFrame = project.currentFrame
+            ZipOutputStream(FileOutputStream(zipFile)).use { zip ->
+                for (i in 0 until project.frameCount) {
+                    project.currentFrame = i
+                    val bitmap = Bitmap.createBitmap(stage.width.coerceAtLeast(1), stage.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                    stage.draw(Canvas(bitmap))
+                    zip.putNextEntry(ZipEntry("frame_%04d.png".format(i + 1)))
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, zip)
+                    zip.closeEntry()
+                    bitmap.recycle()
+                }
+            }
+            project.currentFrame = oldFrame
+            stage.invalidate(); refreshTimeline()
+            toast("Sequência PNG exportada: " + zipFile.absolutePath)
+        } catch (e: Exception) {
+            toast("Falha ao exportar PNG: " + (e.message ?: "erro desconhecido"))
+        }
     }
 
     private fun step(delta: Int) {
@@ -300,6 +342,7 @@ private class AnimationDocument {
 
 private class AnimationStage(ctx: android.content.Context, private val doc: AnimationDocument, private val changed: () -> Unit) : View(ctx) {
     var mode = AnimationMode.DRAW
+    var onionSkin = true
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap=Paint.Cap.ROUND; strokeJoin=Paint.Join.ROUND }
     private val board = RectF()
     private var active: AnimationStroke? = null
@@ -319,17 +362,23 @@ private class AnimationStage(ctx: android.content.Context, private val doc: Anim
         canvas.translate(board.left + pose.x*board.width(), board.top + pose.y*board.height())
         canvas.rotate(pose.rotation)
         canvas.scale(pose.scale,pose.scale,board.centerX(),board.centerY())
+        if (onionSkin && doc.currentFrame > 0) {
+            doc.frames[doc.currentFrame - 1].strokes.forEach { drawStroke(canvas, it, 42) }
+        }
+        if (onionSkin && doc.currentFrame < doc.frameCount - 1) {
+            doc.frames[doc.currentFrame + 1].strokes.forEach { drawStroke(canvas, it, 24) }
+        }
         val current = doc.frames.getOrNull(doc.currentFrame)
-        current?.strokes?.forEach { drawStroke(canvas,it) }
+        current?.strokes?.forEach { drawStroke(canvas,it,255) }
         canvas.restore()
         if (mode == AnimationMode.BONES) drawRig(canvas)
         paint.style=Paint.Style.FILL; paint.color=Color.DKGRAY; paint.textSize=dp(12).toFloat()
         canvas.drawText("CANVAS  •  ${mode.label}",board.left+dp(10),board.top+dp(20),paint)
     }
 
-    private fun drawStroke(canvas: Canvas, stroke: AnimationStroke) {
+    private fun drawStroke(canvas: Canvas, stroke: AnimationStroke, alpha: Int = 255) {
         if (stroke.points.isEmpty()) return
-        paint.color=stroke.color; paint.strokeWidth=stroke.width*resources.displayMetrics.density
+        paint.color=Color.argb(alpha, Color.red(stroke.color), Color.green(stroke.color), Color.blue(stroke.color)); paint.strokeWidth=stroke.width*resources.displayMetrics.density
         paint.style=Paint.Style.STROKE
         val path=Path(); path.moveTo(board.left+stroke.points[0].x*board.width(),board.top+stroke.points[0].y*board.height())
         for(i in 1 until stroke.points.size) path.lineTo(board.left+stroke.points[i].x*board.width(),board.top+stroke.points[i].y*board.height())
