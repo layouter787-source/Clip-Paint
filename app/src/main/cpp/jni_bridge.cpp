@@ -130,6 +130,7 @@ JF(void, resetRotation)(JNIEnv*, jclass) {
 
 JF(jint, docWidth)(JNIEnv*, jclass) { LOCK(); return E.ed.doc.width(); }
 JF(jint, docHeight)(JNIEnv*, jclass) { LOCK(); return E.ed.doc.height(); }
+JF(jlong, docContentRevision)(JNIEnv*, jclass) { LOCK(); return static_cast<jlong>(E.ed.doc.contentRevision()); }
 JF(jfloat, getZoom)(JNIEnv*, jclass) { LOCK(); return E.ed.view.scale; }
 
 // Layout: [acao, indice, nPonteiros, tempo] + por ponteiro [id, tipo, x, y, pressao, nHist] + nHist*[x, y, pressao, tempo]
