@@ -46,6 +46,8 @@ void Document::create(int w, int h) {
     ty_ = (h_ + TILE - 1) / TILE;
     undo_.clear();
     redo_.clear();
+    dirtyTiles_.clear();
+    dirtyTileKeys_.clear();
     state = DocState();
     nextLayerId_ = 1;
     state.layers.push_back(makeLayer(""));
@@ -62,7 +64,8 @@ bool Document::setActive(int i) {
 }
 
 Tile* Document::writableTile(Layer& l, int tx, int ty) {
-    TilePtr& p = l.tiles[(size_t)ty * tx_ + tx];
+    const size_t index = (size_t)ty * (size_t)tx_ + (size_t)tx;
+    TilePtr& p = l.tiles[index];
     if (!p) {
         p = std::make_shared<Tile>();
         std::memset(p->px, 0, sizeof(p->px));
@@ -71,7 +74,16 @@ Tile* Document::writableTile(Layer& l, int tx, int ty) {
         if (!undo_.empty()) undo_.back().cost++;
     }
     p->version = nextTileVersion();
+    const uint64_t key = (static_cast<uint64_t>(l.id) << 32) | static_cast<uint32_t>(index);
+    if (dirtyTileKeys_.insert(key).second) dirtyTiles_.push_back({l.id, static_cast<uint32_t>(index)});
     return p.get();
+}
+
+std::vector<DirtyTile> Document::takeDirtyTiles() {
+    std::vector<DirtyTile> result;
+    result.swap(dirtyTiles_);
+    dirtyTileKeys_.clear();
+    return result;
 }
 
 // ---------------------------------------------------------------- camadas
