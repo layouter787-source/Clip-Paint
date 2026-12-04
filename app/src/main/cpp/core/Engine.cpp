@@ -225,7 +225,8 @@ void Engine::frame() {
     rd_.syncDocument(ed.doc, ed.xform);
     ViewState renderView = ed.view;
     float canvasOpacity = 1.0f;
-    if (animationPoseActive_ && !ed.transforming) {
+    const bool renderAnimationPose = animationPoseActive_ && !ed.transforming;
+    if (renderAnimationPose) {
         const float dw = static_cast<float>(ed.doc.width());
         const float dh = static_cast<float>(ed.doc.height());
         const Vec2 centerDoc(dw * 0.5f, dh * 0.5f);
@@ -250,7 +251,7 @@ void Engine::frame() {
         canvasOpacity = animationOpacity_;
     }
     rd_.beginFrame();
-    rd_.drawCanvas(ed.doc, renderView, (float)now, !animationPoseActive_, dp_, canvasOpacity);
+    rd_.drawCanvas(ed.doc, renderView, (float)now, !renderAnimationPose, dp_, canvasOpacity);
     drawOverlays(rd_.ui, ed, w, h, now);
     lk.unlock();
     rd_.endFrame();
