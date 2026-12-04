@@ -151,7 +151,7 @@ class MeshOverlayView(
     private val onMeshChanged: () -> Unit
 ) : View(context) {
     var meshEditingEnabled = false
-        set(value) { field = value; invalidate() }
+        set(value) { if (field != value) { field = value; invalidate() } }
     var mode = MeshEditMode.ADD
         set(value) { field = value; invalidate() }
     var pointSpacing = 54f
