@@ -788,6 +788,7 @@ class DreamsStudioActivity : Activity() {
     override fun onDestroy() {
         handler.removeCallbacks(playback)
         runCatching { Native.clearAnimationPose() }
+        runCatching { Native.meshClear() }
         runCatching { Native.studioHistoryClear() }
         super.onDestroy()
     }

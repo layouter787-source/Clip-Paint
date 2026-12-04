@@ -48,7 +48,7 @@ private:
     void trimLocked();
     size_t bytesLocked() const;
 
-    static constexpr size_t kMaxSnapshots = 512;
+    static constexpr size_t kMaxSnapshots = 1024;
     static constexpr size_t kMaxBytes = 32ULL * 1024ULL * 1024ULL;
     static constexpr size_t kMaxSnapshotBytes = 8ULL * 1024ULL * 1024ULL;
 
