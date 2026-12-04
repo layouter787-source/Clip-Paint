@@ -54,7 +54,7 @@ object Native {
     @JvmStatic external fun animationClearClip(clipId: Long)
     @JvmStatic external fun animationSetKeyframe(clipId: Long, frame: Int, x: Float, y: Float, scale: Float, rotation: Float, opacity: Float)
     @JvmStatic external fun animationRemoveKeyframe(clipId: Long, frame: Int)
-    @JvmStatic external fun animationEvaluatePose(clipId: Long, frame: Int, baseX: Float, baseY: Float, baseScale: Float, baseRotation: Float, baseOpacity: Float): FloatArray
+    @JvmStatic external fun animationEvaluatePose(clipId: Long, frame: Int, baseX: Float, baseY: Float, baseScale: Float, baseRotation: Float, baseOpacity: Float, outPose: FloatArray): Boolean
 
     // ---- estado (consultado por polling) ----
     /** [podeDesfazer, podeRefazer, ferramenta, transformando, temSelecao, cor, camadaAtiva, nCamadas, revisao, toastSeq] */
