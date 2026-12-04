@@ -31,6 +31,17 @@ object Native {
     @JvmStatic external fun activeLayerBounds(): FloatArray
     @JvmStatic external fun deformActiveLayer(rest: FloatArray, posed: FloatArray, triangles: IntArray): Boolean
 
+    // Operacoes geometricas da malha executadas no motor nativo C++.
+    @JvmStatic external fun meshClear()
+    @JvmStatic external fun meshGenerateGrid(left: Float, top: Float, right: Float, bottom: Float, spacing: Float): Boolean
+    @JvmStatic external fun meshAddPoint(x: Float, y: Float): Boolean
+    @JvmStatic external fun meshMoveVertex(index: Int, x: Float, y: Float): Boolean
+    @JvmStatic external fun meshSmudge(x: Float, y: Float, dx: Float, dy: Float, radius: Float, strength: Float): Boolean
+    /** Cada vertice: restX, restY, posedX, posedY. */
+    @JvmStatic external fun meshVertices(): FloatArray
+    @JvmStatic external fun meshTriangles(): IntArray
+    @JvmStatic external fun meshReplace(vertices: FloatArray, triangles: IntArray): Boolean
+
     /** [acao, indice, nPonteiros, tempo] + por ponteiro [id, tipo, x, y, pressao, nHist] + nHist*[x, y, pressao, tempo] */
     @JvmStatic external fun touch(data: DoubleArray)
 
