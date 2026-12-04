@@ -37,15 +37,16 @@ Java_com_clippaint_Native_animationRemoveKeyframe(JNIEnv*, jclass, jlong clipId,
     KeyframeEngine::get().removeKeyframe(static_cast<int64_t>(clipId), static_cast<int>(frame));
 }
 
-extern "C" JNIEXPORT jfloatArray JNICALL
+extern "C" JNIEXPORT jboolean JNICALL
 Java_com_clippaint_Native_animationEvaluatePose(JNIEnv* env, jclass, jlong clipId, jint frame,
                                                  jfloat baseX, jfloat baseY, jfloat baseScale,
-                                                 jfloat baseRotation, jfloat baseOpacity) {
+                                                 jfloat baseRotation, jfloat baseOpacity,
+                                                 jfloatArray outPose) {
+    if (!outPose || env->GetArrayLength(outPose) < 5) return JNI_FALSE;
     const AnimationPose base = makePose(baseX, baseY, baseScale, baseRotation, baseOpacity);
     const AnimationPose pose = KeyframeEngine::get().evaluate(static_cast<int64_t>(clipId),
         static_cast<int>(frame), base);
-    jfloat values[5] = {pose.x, pose.y, pose.scale, pose.rotation, pose.opacity};
-    jfloatArray result = env->NewFloatArray(5);
-    if (result) env->SetFloatArrayRegion(result, 0, 5, values);
-    return result;
+    const jfloat values[5] = {pose.x, pose.y, pose.scale, pose.rotation, pose.opacity};
+    env->SetFloatArrayRegion(outPose, 0, 5, values);
+    return env->ExceptionCheck() ? JNI_FALSE : JNI_TRUE;
 }
