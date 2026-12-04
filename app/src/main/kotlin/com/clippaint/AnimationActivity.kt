@@ -51,71 +51,89 @@ class AnimationActivity : Activity() {
     }
 
     private fun buildUi() {
+        // Layout inspirado no fluxo de trabalho de animação por tracks:
+        // palco amplo, ferramentas discretas e timeline persistente na base.
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(29, 31, 36))
+            setBackgroundColor(Color.rgb(24, 25, 29))
         }
         val top = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            setBackgroundColor(Color.rgb(38, 41, 47))
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+            setBackgroundColor(Color.rgb(31, 32, 37))
         }
-        top.addView(action("‹", "Voltar") { finish() }, lp(48, 44))
-        val title = TextView(this).apply {
-            text = "ANIMATION WORKSPACE"
-            setTextColor(Color.WHITE); textSize = 13f
+        top.addView(action("‹", "Voltar") { finish() }, lp(42, 40))
+        val heading = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        }
+        heading.addView(TextView(this).apply {
+            text = "CLIP PAINT"
+            setTextColor(Color.WHITE); textSize = 12f
             setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
-        }
-        top.addView(title, LinearLayout.LayoutParams(0, dp(44), 1f))
-        top.addView(action("Salvar", "Guardar projeto") { saveDocument(); toast("Projeto guardado") }, lp(72, 44))
+        })
+        heading.addView(TextView(this).apply {
+            text = "DREAMS • ANIMATION"
+            setTextColor(Color.LTGRAY); textSize = 9f; gravity = Gravity.CENTER
+        })
+        top.addView(heading, LinearLayout.LayoutParams(0, dp(40), 1f))
+        top.addView(action("Salvar", "Guardar projeto") { saveDocument(); toast("Projeto guardado") }, lp(62, 40))
         root.addView(top)
 
         modeRow = LinearLayout(this).apply {
             gravity = Gravity.CENTER
-            setPadding(dp(6), dp(6), dp(6), dp(6))
+            setPadding(dp(6), dp(4), dp(6), dp(4))
+            setBackgroundColor(Color.rgb(31, 32, 37))
         }
         root.addView(modeRow)
+
         stage = AnimationStage(this, project) { refreshStatus() }
         root.addView(stage, LinearLayout.LayoutParams(-1, 0, 1f))
 
         status = TextView(this).apply {
-            setTextColor(Color.LTGRAY); textSize = 12f
-            setPadding(dp(12), dp(5), dp(12), dp(5))
+            setTextColor(Color.LTGRAY); textSize = 10f
+            setPadding(dp(12), dp(3), dp(12), dp(3))
+            setBackgroundColor(Color.rgb(31, 32, 37))
         }
         root.addView(status)
 
         timeline = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(8), dp(8), dp(10))
-            setBackgroundColor(Color.rgb(35, 37, 43))
+            setPadding(dp(8), dp(6), dp(8), dp(8))
+            setBackgroundColor(Color.rgb(35, 36, 41))
         }
-        val controls = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        controls.addView(action("＋ Frame", "Adicionar frame") { addFrame() }, lp(88, 42))
-        controls.addView(action("−", "Eliminar frame atual") { deleteFrame() }, lp(42, 42))
-        controls.addView(action("Onion", "Ativar ou desativar onion skin") {
+        val transport = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        transport.addView(action("＋", "Adicionar frame") { addFrame() }, lp(38, 36))
+        transport.addView(action("−", "Eliminar frame atual") { deleteFrame() }, lp(38, 36))
+        transport.addView(action("◀", "Frame anterior") { step(-1) }, lp(38, 36))
+        transport.addView(action(if (playing) "Ⅱ" else "▶", "Reproduzir / pausar") { togglePlay() }, lp(42, 36))
+        transport.addView(action("▶|", "Próximo frame") { step(1) }, lp(42, 36))
+        transport.addView(action("Onion", "Alternar onion skin") {
             onionSkin = !onionSkin; stage.onionSkin = onionSkin; stage.invalidate(); refreshStatus()
-        }, lp(62, 42))
-        controls.addView(action("PNG ZIP", "Exportar sequência PNG") { exportPngSequence() }, lp(76, 42))
-        controls.addView(action("◀", "Frame anterior") { step(-1) }, lp(42, 42))
-        controls.addView(action("▶", "Reproduzir / pausar") { togglePlay() }, lp(48, 42))
-        controls.addView(action("▶|", "Próximo frame") { step(1) }, lp(48, 42))
-        controls.addView(action("Key", "Criar keyframe") { addKeyframe() }, lp(62, 42))
-        controls.addView(action("X−", "Mover transformação para a esquerda") { adjustPose(dx = -.03f) }, lp(42, 42))
-        controls.addView(action("X+", "Mover transformação para a direita") { adjustPose(dx = .03f) }, lp(42, 42))
-        controls.addView(action("R−", "Rodar menos") { adjustPose(dr = -10f) }, lp(42, 42))
-        controls.addView(action("R+", "Rodar mais") { adjustPose(dr = 10f) }, lp(42, 42))
-        controls.addView(action("S−", "Reduzir escala") { adjustPose(ds = -.1f) }, lp(42, 42))
-        controls.addView(action("S+", "Aumentar escala") { adjustPose(ds = .1f) }, lp(42, 42))
-        controls.addView(action("Cor", "Alternar cor do desenho") { stage.nextColor() }, lp(48, 42))
-        controls.addView(action("Rig", "Adicionar articulação") { addBone() }, lp(58, 42))
-        controls.addView(action("FPS", "Alterar velocidade") {
+        }, lp(56, 36))
+        transport.addView(action("Key", "Criar keyframe") { addKeyframe() }, lp(48, 36))
+        transport.addView(action("FPS $fps", "Alterar velocidade") {
             fps = if (fps == 12) 24 else if (fps == 24) 8 else 12
-            refreshStatus()
-        }, lp(48, 42))
-        timeline.addView(controls)
-        val scroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
-        scroll.addView(timelineFrames())
-        timeline.addView(scroll)
+            refreshStatus(); refreshTimeline()
+        }, lp(54, 36))
+        transport.addView(action("Exportar", "Exportar frames PNG em ZIP") { exportPngSequence() }, lp(66, 36))
+        val transportScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(transport)
+        }
+        timeline.addView(transportScroll)
+
+        val trackTitle = TextView(this).apply {
+            text = "TIMELINE     •     DRAWING TRACK"
+            setTextColor(Color.rgb(190, 193, 201)); textSize = 9f
+            setPadding(dp(5), dp(5), dp(5), dp(3))
+        }
+        timeline.addView(trackTitle)
+        val frameScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(timelineFrames())
+        }
+        timeline.addView(frameScroll)
         root.addView(timeline)
         setContentView(root)
         refreshModes()
@@ -328,8 +346,48 @@ private class AnimationDocument {
         AnimationBone("Leg", PointF(.5f,.57f), PointF(.40f,.80f)),
         AnimationBone("Foot", PointF(.40f,.80f), PointF(.32f,.82f))
     )
+    // Posições originais (bind pose) usadas para deformar o desenho inteiro.
+    val restBones = bones.map { AnimationBone(it.name, PointF(it.start.x,it.start.y), PointF(it.end.x,it.end.y)) }
     var currentFrame = 0
     val frameCount get() = frames.size
+
+    /**
+     * Skinning 2D por pesos suaves: cada ponto do traço recebe influência de
+     * todos os ossos próximos. Não divide o personagem em sprites/peças.
+     */
+    fun deform(point: PointF): PointF {
+        if (bones.isEmpty() || restBones.isEmpty()) return PointF(point.x, point.y)
+        var sumX = 0f; var sumY = 0f; var total = 0f
+        for (i in bones.indices) {
+            val rest = restBones.getOrNull(i) ?: continue
+            val posed = bones.getOrNull(i) ?: continue
+            val rx = rest.end.x - rest.start.x
+            val ry = rest.end.y - rest.start.y
+            val px = posed.end.x - posed.start.x
+            val py = posed.end.y - posed.start.y
+            val restLen = hypot(rx, ry).coerceAtLeast(.0001f)
+            val poseLen = hypot(px, py).coerceAtLeast(.0001f)
+            val angle = atan2(py, px) - atan2(ry, rx)
+            val dx = point.x - rest.start.x
+            val dy = point.y - rest.start.y
+            val cs = cos(angle); val sn = sin(angle)
+            val scale = (poseLen / restLen).coerceIn(.25f, 4f)
+            val tx = posed.start.x + (dx * cs - dy * sn) * scale
+            val ty = posed.start.y + (dx * sn + dy * cs) * scale
+            val distance = distanceToSegment(point, rest.start, rest.end)
+            val weight = 1f / (0.0025f + distance * distance * 18f)
+            sumX += tx * weight; sumY += ty * weight; total += weight
+        }
+        if (total <= 0f) return PointF(point.x, point.y)
+        return PointF(sumX / total, sumY / total)
+    }
+
+    private fun distanceToSegment(p: PointF, a: PointF, b: PointF): Float {
+        val vx=b.x-a.x; val vy=b.y-a.y
+        val d=vx*vx+vy*vy
+        val t=if(d<=.000001f) 0f else (((p.x-a.x)*vx+(p.y-a.y)*vy)/d).coerceIn(0f,1f)
+        return hypot(p.x-(a.x+t*vx), p.y-(a.y+t*vy))
+    }
     fun poseAt(frame: Int): AnimationPose {
         if (keys.isEmpty()) return AnimationPose()
         val before = keys.filter { it.frame <= frame }.maxByOrNull { it.frame }
@@ -384,9 +442,10 @@ private class AnimationStage(ctx: android.content.Context, private val doc: Anim
         if (stroke.points.isEmpty()) return
         paint.color=Color.argb(alpha, Color.red(stroke.color), Color.green(stroke.color), Color.blue(stroke.color)); paint.strokeWidth=stroke.width*resources.displayMetrics.density
         paint.style=Paint.Style.STROKE
-        val path=Path(); path.moveTo(board.left+stroke.points[0].x*board.width(),board.top+stroke.points[0].y*board.height())
-        for(i in 1 until stroke.points.size) path.lineTo(board.left+stroke.points[i].x*board.width(),board.top+stroke.points[i].y*board.height())
-        if(stroke.points.size==1) canvas.drawCircle(board.left+stroke.points[0].x*board.width(),board.top+stroke.points[0].y*board.height(),paint.strokeWidth/2,paint) else canvas.drawPath(path,paint)
+        val first = doc.deform(stroke.points[0])
+        val path=Path(); path.moveTo(board.left+first.x*board.width(),board.top+first.y*board.height())
+        for(i in 1 until stroke.points.size) { val p=doc.deform(stroke.points[i]); path.lineTo(board.left+p.x*board.width(),board.top+p.y*board.height()) }
+        if(stroke.points.size==1) canvas.drawCircle(board.left+first.x*board.width(),board.top+first.y*board.height(),paint.strokeWidth/2,paint) else canvas.drawPath(path,paint)
     }
 
     private fun drawRig(canvas: Canvas) {
