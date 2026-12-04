@@ -448,7 +448,10 @@ private class AnimationStage(ctx: android.content.Context, private val doc: Anim
     private var active: AnimationStroke? = null
     private var draggingBone = -1
     private var draggingEnd = false
-    private var selectedColor = Color.BLACK\n    private val colors = intArrayOf(Color.BLACK, Color.RED, Color.BLUE, Color.rgb(0,140,80), Color.MAGENTA, Color.rgb(255,140,0))\n    private var colorIndex = 0\n    fun nextColor() { colorIndex = (colorIndex + 1) % colors.size; selectedColor = colors[colorIndex]; invalidate() }
+    private var selectedColor = Color.BLACK
+    private val colors = intArrayOf(Color.BLACK, Color.RED, Color.BLUE, Color.rgb(0,140,80), Color.MAGENTA, Color.rgb(255,140,0))
+    private var colorIndex = 0
+    fun nextColor() { colorIndex = (colorIndex + 1) % colors.size; selectedColor = colors[colorIndex]; invalidate() }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
