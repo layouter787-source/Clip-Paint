@@ -85,10 +85,18 @@ bool MeshRigEngine::smudge(float x,float y,float dx,float dy,float radius,float 
 }
 MeshSnapshot MeshRigEngine::snapshot()const{return {rest_,posed_,triangles_};}
 bool MeshRigEngine::replace(const std::vector<float>& v,const std::vector<int>& t){
-    if(v.size()<6||v.size()%4||v.size()/4>600||t.size()<3||t.size()%3)return false;
-    std::vector<Vec2> r,p;for(size_t i=0;i<v.size();i+=4){r.emplace_back(v[i],v[i+1]);p.emplace_back(v[i+2],v[i+3]);}
-    for(int i:t)if(i<0||(size_t)i>=r.size())return false;
-    rest_.swap(r);posed_.swap(p);triangles_=t;return true;
+    if(v.size()%4 || v.size()/4>600 || t.size()%3) return false;
+    const size_t vertexCount=v.size()/4;
+    if((vertexCount==0 && !t.empty()) || (vertexCount<3 && !t.empty())) return false;
+    std::vector<Vec2> r,p;
+    r.reserve(vertexCount); p.reserve(vertexCount);
+    for(size_t i=0;i<v.size();i+=4){
+        if(!std::isfinite(v[i]) || !std::isfinite(v[i+1]) ||
+           !std::isfinite(v[i+2]) || !std::isfinite(v[i+3])) return false;
+        r.emplace_back(v[i],v[i+1]); p.emplace_back(v[i+2],v[i+3]);
+    }
+    for(int i:t) if(i<0 || (size_t)i>=r.size()) return false;
+    rest_.swap(r); posed_.swap(p); triangles_=t; return true;
 }
 
 bool MeshRigEngine::saveToFile(const std::string& path) const {
