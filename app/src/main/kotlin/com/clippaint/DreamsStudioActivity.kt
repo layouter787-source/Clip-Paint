@@ -39,15 +39,20 @@ private data class StudioClip(
         Native.animationSetKeyframe(id, key.frame, key.x, key.y, key.scale, key.rotation, key.opacity)
     }
 
-    fun syncNativeKeyframes() {
+    fun syncNativeBasePose() {
+        Native.animationSetBasePose(id, baseX, baseY, baseScale, baseRotation, baseOpacity)
+    }
+
+    fun syncNativeState() {
         Native.animationClearClip(id)
+        syncNativeBasePose()
         keys.forEach { key ->
             Native.animationSetKeyframe(id, key.frame, key.x, key.y, key.scale, key.rotation, key.opacity)
         }
     }
 
     fun poseAt(frame: Int): StudioPose {
-        val ok = Native.animationEvaluatePose(id, frame, baseX, baseY, baseScale, baseRotation, baseOpacity, evaluatedPoseBuffer)
+        val ok = Native.animationEvaluatePose(id, frame, evaluatedPoseBuffer)
         return if (ok) {
             StudioPose(evaluatedPoseBuffer[0], evaluatedPoseBuffer[1], evaluatedPoseBuffer[2], evaluatedPoseBuffer[3], evaluatedPoseBuffer[4])
         } else {
@@ -71,6 +76,7 @@ private class StudioDocument {
     fun addTrack() { tracks.add(0, StudioTrack(nextId++, "Faixa ${tracks.size + 1}")); selectedTrack = 0; selectedClipId = -1L }
     fun addClip(kind: ClipKind) {
         val clip = StudioClip(nextId++, when (kind) { ClipKind.FLIPBOOK -> "Flipbook"; ClipKind.DRAWING -> "Desenho"; ClipKind.TEXT -> "Texto" }, kind, currentFrame, if (kind == ClipKind.FLIPBOOK) 24 else duration - currentFrame)
+        clip.syncNativeState()
         activeTrack.clips.add(clip); selectedClipId = clip.id
     }
     fun localFrame(clip: StudioClip) = (currentFrame - clip.start).coerceIn(0, max(0, clip.duration - 1))
@@ -637,9 +643,11 @@ class DreamsStudioActivity : Activity() {
                     val keys = cj.optJSONArray("keys") ?: JSONArray()
                     for (k in 0 until keys.length()) {
                         val q = keys.getJSONObject(k)
-                        clip.setKey(StudioKey(q.optInt("frame"), q.optDouble("x").toFloat(), q.optDouble("y").toFloat(),
+                        clip.keys.add(StudioKey(q.optInt("frame"), q.optDouble("x").toFloat(), q.optDouble("y").toFloat(),
                             q.optDouble("scale", 1.0).toFloat(), q.optDouble("rotation").toFloat(), q.optDouble("opacity", 1.0).toFloat()))
                     }
+                    clip.keys.sortBy { it.frame }
+                    clip.syncNativeState()
                     track.clips.add(clip); doc.nextId = max(doc.nextId, clip.id + 1)
                 }
                 doc.tracks.add(track)
@@ -758,7 +766,10 @@ private class StudioStage(ctx: Context, private val doc: StudioDocument) : View(
                     val pose = initialPose.copy(x = initialPose.x + (e.x - downX) / board.width(), y = initialPose.y + (e.y - downY) / board.height())
                     if (mode == StudioMode.PERFORM || mode == StudioMode.KEYFRAME) {
                         clip.setKey(StudioKey(local, pose.x, pose.y, pose.scale, pose.rotation, pose.opacity))
-                    } else { clip.baseX = pose.x; clip.baseY = pose.y }
+                    } else {
+                        clip.baseX = pose.x; clip.baseY = pose.y
+                        clip.syncNativeBasePose()
+                    }
                 }
                 invalidate(); return true
             }
