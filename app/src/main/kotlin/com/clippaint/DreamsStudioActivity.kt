@@ -87,6 +87,10 @@ class DreamsStudioActivity : Activity() {
     private var playing = false
     private var brushColor = Color.BLACK
     private var brushSize = 4f
+    private var meshModel = MeshModel()
+    private lateinit var meshOverlay: MeshOverlayView
+    private var meshTargetKey = ""
+    private var meshVisible = false
     private val handler = Handler(Looper.getMainLooper())
     private val playback = object : Runnable {
         override fun run() {
@@ -120,9 +124,13 @@ class DreamsStudioActivity : Activity() {
         root.addView(top)
 
         stage = StudioStage(this, doc).apply { visibility = View.GONE }
+        val stageContainer = FrameLayout(this)
         drawingCanvas = CanvasView(this)
         drawingCanvas.onTouchStart = { }
-        root.addView(drawingCanvas, LinearLayout.LayoutParams(-1, 0, 1f))
+        stageContainer.addView(drawingCanvas, FrameLayout.LayoutParams(-1, -1))
+        meshOverlay = MeshOverlayView(this, meshModel, { applyMeshDeformation() }, { saveMesh() })
+        stageContainer.addView(meshOverlay, FrameLayout.LayoutParams(-1, -1))
+        root.addView(stageContainer, LinearLayout.LayoutParams(-1, 0, 1f))
         status = label("", 10f, Color.rgb(175, 177, 178))
         status.setPadding(dp(12), dp(5), dp(12), dp(5))
         root.addView(status)
@@ -133,6 +141,7 @@ class DreamsStudioActivity : Activity() {
         tools.addView(btn("Mover", "Selecionar e mover conteúdo") { tool = StudioTool.SELECT; Native.setTool(3); refresh() }, lp(58, 38))
         tools.addView(btn("Cor", "Alterar cor") { cycleColor(); refresh() }, lp(44, 38))
         tools.addView(btn("Tamanho", "Alterar tamanho do pincel") { brushSize = if (brushSize < 5f) 8f else if (brushSize < 10f) 14f else 4f; refresh() }, lp(66, 38))
+        tools.addView(btn("Malha", "Ferramentas de malha triangular e deformação") { showMeshMenu() }, lp(58, 38))
         tools.addView(btn(if (doc.onion) "Onion ✓" else "Onion", "Alternar desenhos fantasma") { doc.onion = !doc.onion; refresh() }, lp(72, 38))
         tools.addView(btn("＋", "Adicionar conteúdo") { showCreateMenu() }, lp(42, 38))
         tools.addView(btn("Key", "Criar quadro-chave") { addKeyframe() }, lp(48, 38))
@@ -303,6 +312,11 @@ class DreamsStudioActivity : Activity() {
 
     private fun refresh() {
         if (::drawingCanvas.isInitialized && nativeFrame != doc.currentFrame) openNativeFrame(doc.currentFrame)
+        if (::meshOverlay.isInitialized) {
+            syncMeshForCurrentTarget()
+            meshOverlay.enabled = meshVisible
+            meshOverlay.invalidate()
+        }
         if (::stage.isInitialized) {
             stage.mode = mode; stage.tool = tool; stage.onion = doc.onion
             stage.color = brushColor; stage.size = brushSize; stage.invalidate()
@@ -320,6 +334,145 @@ class DreamsStudioActivity : Activity() {
         }
         if (::status.isInitialized) status.text = "${mode.title}   •   Frame ${doc.currentFrame + 1}/${doc.duration}   •   ${doc.fps} FPS   •   ${doc.tracks.size} faixas"
         modeButtons.forEach { (m, b) -> b.background = ripple(bg(if (m == mode) Color.rgb(88, 91, 94) else Color.rgb(52, 54, 56), 9)) }
+    }
+
+
+    // ---------------------------------------------------------------- malha triangular
+
+    private fun meshFile(key: String): File {
+        val dir = File(sourceProject.dir(this), "animation/meshes").apply { mkdirs() }
+        return File(dir, "mesh_$key.json")
+    }
+
+    private fun syncMeshForCurrentTarget() {
+        val key = "${doc.currentFrame}_${Native.activeLayer()}"
+        if (key == meshTargetKey) return
+        saveMesh()
+        meshModel = MeshModel()
+        val file = meshFile(key)
+        if (file.exists()) {
+            runCatching { meshModel = MeshModel.fromJson(JSONObject(file.readText())) }
+                .onFailure { toast("Não foi possível carregar a malha deste frame") }
+        }
+        meshTargetKey = key
+        meshOverlay.model = meshModel
+    }
+
+    private fun saveMesh() {
+        if (meshTargetKey.isBlank() || !::sourceProject.isInitialized) return
+        runCatching {
+            val file = meshFile(meshTargetKey)
+            if (meshModel.rest.isEmpty()) {
+                if (file.exists()) file.delete()
+            } else {
+                file.writeText(meshModel.toJson().toString())
+            }
+        }.onFailure { toast("Erro ao guardar malha: ${it.message}") }
+    }
+
+    private fun showMeshMenu() {
+        val choices = arrayOf(
+            "Desenhar malha",
+            "Transformar pontos",
+            "Smudge Mesh",
+            "Gerar malha automaticamente",
+            "Espaçamento, raio e força",
+            "Aplicar deformação",
+            "Ocultar malha",
+            "Limpar malha"
+        )
+        AlertDialog.Builder(this).setTitle("Malha triangular").setItems(choices) { _, index ->
+            when (index) {
+                0 -> {
+                    meshVisible = true
+                    meshOverlay.mode = MeshEditMode.ADD
+                    toast("Arrasta o dedo sobre a camada para colocar os pontos")
+                }
+                1 -> {
+                    if (!meshModel.isUsable) toast("Cria ou gera primeiro uma malha com pelo menos 3 pontos")
+                    else { meshVisible = true; meshOverlay.mode = MeshEditMode.TRANSFORM }
+                }
+                2 -> {
+                    if (!meshModel.isUsable) toast("Cria ou gera primeiro uma malha com pelo menos 3 pontos")
+                    else { meshVisible = true; meshOverlay.mode = MeshEditMode.SMUDGE }
+                }
+                3 -> generateMeshForActiveLayer()
+                4 -> showMeshSettings()
+                5 -> {
+                    if (applyMeshDeformation()) {
+                        meshModel.bindToCurrentPose()
+                        saveMesh()
+                        toast("Deformação aplicada à camada")
+                    }
+                }
+                6 -> { meshVisible = false; saveMesh() }
+                7 -> {
+                    meshModel.clear()
+                    meshVisible = false
+                    saveMesh()
+                    toast("Malha removida. Para reverter pixels deformados, usa Desfazer.")
+                }
+            }
+            refresh()
+        }.show()
+    }
+
+    private fun generateMeshForActiveLayer() {
+        val bounds = runCatching { Native.activeLayerBounds() }.getOrNull()
+        if (bounds == null || bounds.size < 4 || bounds[0] < 0f || bounds[2] <= bounds[0] || bounds[3] <= bounds[1]) {
+            toast("A camada selecionada está vazia. Desenha ou seleciona uma camada com conteúdo.")
+            return
+        }
+        val actualSpacing = meshModel.createGrid(bounds[0], bounds[1], bounds[2], bounds[3], meshOverlay.pointSpacing)
+        meshVisible = true
+        meshOverlay.mode = MeshEditMode.TRANSFORM
+        saveMesh()
+        toast("Malha gerada: ${meshModel.rest.size} pontos, espaçamento ${actualSpacing.toInt()} px")
+    }
+
+    private fun applyMeshDeformation(): Boolean {
+        if (!meshModel.isUsable) {
+            toast("A malha precisa de pelo menos 3 pontos e 1 triângulo")
+            return false
+        }
+        val ok = runCatching {
+            Native.deformActiveLayer(meshModel.restArray(), meshModel.posedArray(), meshModel.triangleArray())
+        }.getOrElse {
+            toast("Falha na deformação: ${it.message}")
+            false
+        }
+        if (!ok) toast("Não foi possível deformar. Verifica se a camada não está bloqueada.")
+        else Native.requestRender()
+        return ok
+    }
+
+    private fun showMeshSettings() {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+        }
+        fun addSlider(title: String, minValue: Int, maxValue: Int, initial: Int, apply: (Int) -> Unit) {
+            val valueLabel = label("$title: $initial", 13f, Color.DKGRAY)
+            panel.addView(valueLabel, LinearLayout.LayoutParams(-1, dp(28)))
+            panel.addView(SeekBar(this).apply {
+                max = maxValue - minValue
+                progress = (initial - minValue).coerceIn(0, max)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                        val value = minValue + progress
+                        valueLabel.text = "$title: $value"
+                        apply(value)
+                    }
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+                })
+            }, LinearLayout.LayoutParams(-1, dp(42)))
+        }
+        addSlider("Espaçamento", 24, 240, meshOverlay.pointSpacing.toInt()) { meshOverlay.pointSpacing = it.toFloat() }
+        addSlider("Raio Smudge", 30, 360, meshOverlay.smudgeRadius.toInt()) { meshOverlay.smudgeRadius = it.toFloat() }
+        addSlider("Força Smudge (%)", 5, 100, (meshOverlay.smudgeStrength * 100).toInt()) { meshOverlay.smudgeStrength = it / 100f }
+        AlertDialog.Builder(this).setTitle("Definições da malha").setView(panel)
+            .setPositiveButton("Concluído", null).show()
     }
 
     private fun save() {
@@ -409,6 +562,7 @@ class DreamsStudioActivity : Activity() {
     override fun onPause() {
         if (playing) togglePlayback()
         saveNativeFrame()
+        saveMesh()
         save()
         super.onPause()
     }
