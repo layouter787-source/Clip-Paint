@@ -78,6 +78,7 @@ class DreamsStudioActivity : Activity() {
     private lateinit var drawingCanvas: CanvasView
     private lateinit var sourceProject: Project
     private var nativeFrame = -1
+    private val frameExposureFiles = java.util.TreeMap<Int, String>()
     private var nativeFrameDirty = false
     private var loadedNativeFramePath: String? = null
     private var timelineLayoutDuration = -1
@@ -120,6 +121,7 @@ class DreamsStudioActivity : Activity() {
         sourceProject = projectId?.let { ProjectStore.load(this, it) } ?: run { finish(); return }
         EditorActivity.ensureNative(this)
         load()
+        indexNativeFrameFiles()
         buildUi()
     }
 
@@ -312,12 +314,22 @@ class DreamsStudioActivity : Activity() {
      * Untouched timeline frames inherit the most recent saved drawing (exposure).
      * We only create a new .cpd file after the user actually changes that frame.
      */
-    private fun resolveNativeFrameSource(frame: Int): File {
-        for (candidateFrame in frame downTo 0) {
-            val candidate = nativeFrameFile(candidateFrame)
-            if (candidate.isFile) return candidate
+    private fun indexNativeFrameFiles() {
+        frameExposureFiles.clear()
+        val base = nativeFrameFile(0)
+        if (base.isFile) frameExposureFiles[0] = base.absolutePath
+        val directory = File(sourceProject.dir(this), "animation/frames")
+        val pattern = Regex("""frame_(\\d{4})\\.cpd""")
+        directory.listFiles()?.forEach { file ->
+            val match = pattern.matchEntire(file.name) ?: return@forEach
+            val frame = match.groupValues[1].toIntOrNull()?.minus(1) ?: return@forEach
+            if (frame > 0 && file.isFile) frameExposureFiles[frame] = file.absolutePath
         }
-        return nativeFrameFile(0)
+    }
+
+    private fun resolveNativeFrameSource(frame: Int): File {
+        val exposure = frameExposureFiles.floorEntry(frame)?.value
+        return if (exposure != null) File(exposure) else nativeFrameFile(0)
     }
 
     private fun saveNativeFrame(): Boolean {
@@ -329,6 +341,7 @@ class DreamsStudioActivity : Activity() {
         if (!saved) return false
         nativeFrameDirty = false
         loadedNativeFramePath = path
+        frameExposureFiles[nativeFrame] = path
         if (nativeFrame == 0) {
             runCatching {
                 Native.saveThumbnail(sourceProject.thumb(this).absolutePath, 512)
