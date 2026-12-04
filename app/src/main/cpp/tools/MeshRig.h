@@ -22,10 +22,26 @@ public:
     bool replace(const std::vector<float>& vertices, const std::vector<int>& triangles);
     bool saveToFile(const std::string& path) const;
     bool loadFromFile(const std::string& path);
+    bool clearUndoable();
+    void beginEdit();
+    bool commitEdit();
+    void cancelEdit();
+    bool bindToCurrentPose();
+    bool undo();
+    bool redo();
 private:
     void triangulate();
+    void recordBeforeMutation();
+    void storeUndoSnapshot(const MeshSnapshot& snapshot);
+    void trimHistory();
+    bool differs(const MeshSnapshot& a, const MeshSnapshot& b) const;
     std::vector<Vec2> rest_;
     std::vector<Vec2> posed_;
     std::vector<int> triangles_;
+    std::vector<MeshSnapshot> undo_;
+    std::vector<MeshSnapshot> redo_;
+    MeshSnapshot transactionBefore_;
+    bool transactionActive_ = false;
+    bool transactionChanged_ = false;
 };
 }

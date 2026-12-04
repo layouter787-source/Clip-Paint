@@ -1,4 +1,5 @@
 #include "MeshRig.h"
+#include "../animation/StudioHistory.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -28,10 +29,122 @@ bool inCircle(const Vec2& a,const Vec2& b,const Vec2& c,const Vec2& p) {
 }
 }
 MeshRigEngine& MeshRigEngine::get(){ static MeshRigEngine e; return e; }
-void MeshRigEngine::clear(){rest_.clear();posed_.clear();triangles_.clear();}
+void MeshRigEngine::clear(){
+    rest_.clear(); posed_.clear(); triangles_.clear();
+    undo_.clear(); redo_.clear();
+    transactionActive_ = false; transactionChanged_ = false;
+    transactionBefore_ = {};
+    StudioHistory::get().clearMeshActions();
+}
+
+bool MeshRigEngine::differs(const MeshSnapshot& a, const MeshSnapshot& b) const {
+    if (a.rest.size() != b.rest.size() || a.posed.size() != b.posed.size() ||
+        a.triangles != b.triangles) return true;
+    for (size_t i = 0; i < a.rest.size(); ++i) {
+        if (a.rest[i].x != b.rest[i].x || a.rest[i].y != b.rest[i].y ||
+            a.posed[i].x != b.posed[i].x || a.posed[i].y != b.posed[i].y) return true;
+    }
+    return false;
+}
+
+void MeshRigEngine::storeUndoSnapshot(const MeshSnapshot& snapshot) {
+    undo_.push_back(snapshot);
+    redo_.clear();
+    StudioHistory::get().recordMeshAction();
+    trimHistory();
+}
+
+void MeshRigEngine::recordBeforeMutation() {
+    if (transactionActive_) {
+        transactionChanged_ = true;
+        return;
+    }
+    storeUndoSnapshot(snapshot());
+}
+
+void MeshRigEngine::trimHistory() {
+    while (undo_.size() > 64) {
+        undo_.erase(undo_.begin());
+        StudioHistory::get().forgetOldestMeshUndoAction();
+    }
+    while (redo_.size() > 64) {
+        redo_.erase(redo_.begin());
+        StudioHistory::get().forgetOldestMeshRedoAction();
+    }
+}
+
+void MeshRigEngine::beginEdit() {
+    if (transactionActive_) return;
+    transactionBefore_ = snapshot();
+    transactionActive_ = true;
+    transactionChanged_ = false;
+}
+
+bool MeshRigEngine::commitEdit() {
+    if (!transactionActive_) return false;
+    const MeshSnapshot before = transactionBefore_;
+    transactionActive_ = false;
+    transactionChanged_ = false;
+    transactionBefore_ = {};
+    if (!differs(before, snapshot())) return false;
+    storeUndoSnapshot(before);
+    return true;
+}
+
+void MeshRigEngine::cancelEdit() {
+    if (!transactionActive_) return;
+    rest_ = transactionBefore_.rest;
+    posed_ = transactionBefore_.posed;
+    triangles_ = transactionBefore_.triangles;
+    transactionActive_ = false;
+    transactionChanged_ = false;
+    transactionBefore_ = {};
+}
+
+bool MeshRigEngine::clearUndoable() {
+    if (rest_.empty() && posed_.empty() && triangles_.empty()) return false;
+    recordBeforeMutation();
+    rest_.clear(); posed_.clear(); triangles_.clear();
+    return true;
+}
+
+bool MeshRigEngine::bindToCurrentPose() {
+    if (posed_.empty()) return false;
+    bool changed = false;
+    for (size_t i = 0; i < posed_.size(); ++i) {
+        if (rest_[i].x != posed_[i].x || rest_[i].y != posed_[i].y) { changed = true; break; }
+    }
+    if (!changed) return false;
+    recordBeforeMutation();
+    rest_ = posed_;
+    return true;
+}
+
+bool MeshRigEngine::undo() {
+    if (undo_.empty()) return false;
+    redo_.push_back(snapshot());
+    const MeshSnapshot prior = std::move(undo_.back());
+    undo_.pop_back();
+    rest_ = prior.rest; posed_ = prior.posed; triangles_ = prior.triangles;
+    StudioHistory::get().completeMeshUndo();
+    trimHistory();
+    return true;
+}
+
+bool MeshRigEngine::redo() {
+    if (redo_.empty()) return false;
+    undo_.push_back(snapshot());
+    const MeshSnapshot next = std::move(redo_.back());
+    redo_.pop_back();
+    rest_ = next.rest; posed_ = next.posed; triangles_ = next.triangles;
+    StudioHistory::get().completeMeshRedo();
+    trimHistory();
+    return true;
+}
 bool MeshRigEngine::generateGrid(float l,float t,float r,float b,float spacing){
-    clear();
     if(!(r>l&&b>t)) return false;
+    recordBeforeMutation();
+    rest_.clear(); posed_.clear(); triangles_.clear();
     float step=std::max(24.0f,spacing);
     int cols=1,rows=1;
     do {
@@ -51,9 +164,10 @@ bool MeshRigEngine::generateGrid(float l,float t,float r,float b,float spacing){
     return true;
 }
 bool MeshRigEngine::addPoint(float x,float y){
-    if(rest_.size()>=600) return false;
+    if(rest_.size()>=600 || !std::isfinite(x) || !std::isfinite(y)) return false;
     Vec2 p(x,y);
     for(const auto& q:rest_) if(dist2(p,q)<9.0f) return false;
+    recordBeforeMutation();
     rest_.push_back(p); posed_.push_back(p); triangulate(); return true;
 }
 void MeshRigEngine::triangulate(){
@@ -78,10 +192,27 @@ void MeshRigEngine::triangulate(){
     }
     for(const auto& q:work)if(q[0]<n&&q[1]<n&&q[2]<n)triangles_.insert(triangles_.end(),{q[0],q[1],q[2]});
 }
-bool MeshRigEngine::moveVertex(int i,float x,float y){if(i<0||(size_t)i>=posed_.size())return false;posed_[(size_t)i]=Vec2(x,y);return true;}
+bool MeshRigEngine::moveVertex(int i,float x,float y){
+    if(i<0 || (size_t)i>=posed_.size() || !std::isfinite(x) || !std::isfinite(y)) return false;
+    if(posed_[(size_t)i].x==x && posed_[(size_t)i].y==y) return false;
+    recordBeforeMutation();
+    posed_[(size_t)i]=Vec2(x,y); return true;
+}
 bool MeshRigEngine::smudge(float x,float y,float dx,float dy,float radius,float strength){
-    if(posed_.empty()||radius<=0)return false;bool changed=false;const float r2=radius*radius,s=std::clamp(strength,0.0f,1.0f);
-    for(auto& p:posed_){const float d2=dist2(p,Vec2(x,y));if(d2>=r2)continue;const float d=std::sqrt(d2),w=std::pow(1.0f-d/radius,2.0f)*s;p.x+=dx*w;p.y+=dy*w;changed=true;}return changed;
+    if(posed_.empty() || radius<=0.0f || !std::isfinite(radius) ||
+       !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(dx) || !std::isfinite(dy)) return false;
+    const float r2=radius*radius, s=std::clamp(strength,0.0f,1.0f);
+    if(s<=0.0f || (std::fabs(dx)+std::fabs(dy))<=1e-8f) return false;
+    bool affects=false;
+    for(const auto& p:posed_) if(dist2(p,Vec2(x,y))<r2){affects=true;break;}
+    if(!affects) return false;
+    recordBeforeMutation();
+    for(auto& p:posed_){
+        const float d2=dist2(p,Vec2(x,y)); if(d2>=r2) continue;
+        const float d=std::sqrt(d2),w=std::pow(1.0f-d/radius,2.0f)*s;
+        p.x+=dx*w; p.y+=dy*w;
+    }
+    return true;
 }
 MeshSnapshot MeshRigEngine::snapshot()const{return {rest_,posed_,triangles_};}
 bool MeshRigEngine::replace(const std::vector<float>& v,const std::vector<int>& t){
@@ -96,6 +227,7 @@ bool MeshRigEngine::replace(const std::vector<float>& v,const std::vector<int>& 
         r.emplace_back(v[i],v[i+1]); p.emplace_back(v[i+2],v[i+3]);
     }
     for(int i:t) if(i<0 || (size_t)i>=r.size()) return false;
+    recordBeforeMutation();
     rest_.swap(r); posed_.swap(p); triangles_=t; return true;
 }
 
@@ -176,10 +308,16 @@ bool MeshRigEngine::loadFromFile(const std::string& path) {
     for (float value : vertices) if (!std::isfinite(value)) return false;
     for (int index : indices) if (index < 0 || static_cast<size_t>(index) >= vertexCount) return false;
 
-    if (vertexCount == 0) {
-        clear();
-        return true;
+    rest_.clear(); posed_.clear(); triangles_.clear();
+    for (size_t i = 0; i < vertices.size(); i += 4) {
+        rest_.emplace_back(vertices[i], vertices[i + 1]);
+        posed_.emplace_back(vertices[i + 2], vertices[i + 3]);
     }
-    return replace(vertices, indices);
+    triangles_ = std::move(indices);
+    undo_.clear(); redo_.clear();
+    transactionActive_ = false; transactionChanged_ = false;
+    transactionBefore_ = {};
+    StudioHistory::get().clearMeshActions();
+    return true;
 }
 }
