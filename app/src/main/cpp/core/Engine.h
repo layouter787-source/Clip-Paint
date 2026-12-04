@@ -33,6 +33,8 @@ public:
     void setMargins(float top, float bottom);
     void touch(const TouchEvent& ev);
     void requestRender(int frames = 8);
+    void setAnimationPose(float x, float y, float scale, float rotationDegrees, float opacity);
+    void clearAnimationPose();
 
 private:
     void renderLoop();
@@ -50,6 +52,9 @@ private:
     float dp_ = 2.75f;
     int lastW_ = 0, lastH_ = 0;
     bool needFit_ = true;
+    bool animationPoseActive_ = false;
+    float animationX_ = 0.0f, animationY_ = 0.0f;
+    float animationScale_ = 1.0f, animationRotation_ = 0.0f, animationOpacity_ = 1.0f;
 };
 
 }  // namespace ClipPaint
