@@ -20,7 +20,7 @@
         <activity
             android:name=".HomeActivity"
             android:exported="true"
-            android:screenOrientation="fullSensor"
+            android:screenOrientation="landscape"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -32,23 +32,23 @@
             android:name=".NewProjectActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustPan"
-            android:screenOrientation="fullSensor" />
+            android:screenOrientation="landscape" />
 
         <activity
             android:name=".DreamsStudioActivity"
             android:exported="false"
-            android:screenOrientation="fullSensor" />
+            android:screenOrientation="landscape" />
 
         <activity
             android:name=".AnimationActivity"
             android:exported="false"
-            android:screenOrientation="fullSensor" />
+            android:screenOrientation="landscape" />
 
         <activity
             android:name=".EditorActivity"
             android:exported="false"
             android:launchMode="singleTop"
-            android:screenOrientation="fullSensor"
+            android:screenOrientation="landscape"
             android:windowSoftInputMode="stateAlwaysHidden"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|density|uiMode|navigation" />
 
