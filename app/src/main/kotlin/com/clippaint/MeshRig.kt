@@ -31,26 +31,62 @@ class MeshModel {
     val isUsable: Boolean get() = rest.size >= 3 && triangles.isNotEmpty()
 
     fun clear() {
+        Native.meshClear()
         rest.clear()
         posed.clear()
         triangles.clear()
     }
 
     fun addPoint(x: Float, y: Float): Boolean {
-        if (rest.size >= 600) return false
-        rest.add(PointF(x, y))
-        posed.add(PointF(x, y))
-        retriangulate()
+        if (rest.size >= 600 || !Native.meshAddPoint(x, y)) return false
+        pullNative()
         return true
+    }
+
+    fun moveVertex(index: Int, x: Float, y: Float): Boolean {
+        if (!Native.meshMoveVertex(index, x, y)) return false
+        if (index in posed.indices) posed[index].set(x, y)
+        return true
+    }
+
+    fun smudge(x: Float, y: Float, dx: Float, dy: Float, radius: Float, strength: Float): Boolean {
+        if (!Native.meshSmudge(x, y, dx, dy, radius, strength)) return false
+        pullNative()
+        return true
+    }
+
+    private fun pullNative() {
+        val v = Native.meshVertices()
+        val t = Native.meshTriangles()
+        rest.clear(); posed.clear(); triangles.clear()
+        for (i in v.indices step 4) if (i + 3 < v.size) {
+            rest.add(PointF(v[i], v[i + 1]))
+            posed.add(PointF(v[i + 2], v[i + 3]))
+        }
+        for (i in t.indices step 3) if (i + 2 < t.size)
+            triangles.add(intArrayOf(t[i], t[i + 1], t[i + 2]))
+    }
+
+    private fun pushNative() {
+        val vertices = FloatArray(rest.size * 4)
+        rest.indices.forEach { i ->
+            vertices[i * 4] = rest[i].x; vertices[i * 4 + 1] = rest[i].y
+            vertices[i * 4 + 2] = posed[i].x; vertices[i * 4 + 3] = posed[i].y
+        }
+        Native.meshReplace(vertices, triangleArray())
     }
 
     fun bindToCurrentPose() {
         rest.clear()
         posed.forEach { rest.add(PointF(it.x, it.y)) }
+        pushNative()
     }
 
     fun createGrid(left: Float, top: Float, right: Float, bottom: Float, requestedSpacing: Float): Float {
         clear()
+        if (!Native.meshGenerateGrid(left, top, right, bottom, requestedSpacing)) return requestedSpacing
+        pullNative()
+        return requestedSpacing
         var step = requestedSpacing.coerceAtLeast(24f)
         var columns: Int
         var rows: Int
@@ -186,6 +222,7 @@ class MeshModel {
                 if (a in model.rest.indices && b in model.rest.indices && c in model.rest.indices)
                     model.triangles.add(intArrayOf(a, b, c))
             }
+            model.pushNative()
             return model
         }
     }
@@ -288,8 +325,7 @@ class MeshOverlayView(
                     }
                     MeshEditMode.TRANSFORM -> {
                         if (draggedIndex >= 0) {
-                            model.posed[draggedIndex].set(current.x, current.y)
-                            changed = true
+                            changed = model.moveVertex(draggedIndex, current.x, current.y) || changed
                         }
                     }
                     MeshEditMode.SMUDGE -> {
@@ -297,15 +333,7 @@ class MeshOverlayView(
                         val dy = current.y - lastDoc.y
                         if (abs(dx) + abs(dy) > 0.001f) {
                             val radius = smudgeRadius.coerceAtLeast(1f)
-                            model.posed.forEachIndexed { i, point ->
-                                val d = distance(point, lastDoc)
-                                if (d < radius) {
-                                    val influence = 1f - d / radius
-                                    val weight = influence * influence * smudgeStrength.coerceIn(0f, 1f)
-                                    point.offset(dx * weight, dy * weight)
-                                    changed = true
-                                }
-                            }
+                            changed = model.smudge(lastDoc.x, lastDoc.y, dx, dy, radius, smudgeStrength) || changed
                             lastDoc = PointF(current.x, current.y)
                         }
                     }
