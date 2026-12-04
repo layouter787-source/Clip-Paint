@@ -89,7 +89,7 @@ class DreamsStudioActivity : Activity() {
     private lateinit var sourceProject: Project
     private var nativeFrame = -1
     private val frameExposureFiles = java.util.TreeMap<Int, String>()
-    private var nativeFrameDirty = false
+    private var nativeFrameRevision = -1L
     private var loadedNativeFramePath: String? = null
     private var timelineLayoutDuration = -1
     private var timelineLayoutTrackCount = -1
@@ -154,7 +154,6 @@ class DreamsStudioActivity : Activity() {
         drawingCanvas = CanvasView(this)
         drawingCanvas.onTouchStart = {
             if (playing) togglePlayback()
-            nativeFrameDirty = true
         }
         stageContainer.addView(drawingCanvas, FrameLayout.LayoutParams(-1, -1))
         meshOverlay = MeshOverlayView(this, meshModel, { applyMeshDeformation() }, { saveMesh() })
@@ -343,13 +342,17 @@ class DreamsStudioActivity : Activity() {
     }
 
     private fun saveNativeFrame(): Boolean {
-        if (nativeFrame < 0 || !nativeFrameDirty || !::sourceProject.isInitialized) return true
+        if (nativeFrame < 0 || !::sourceProject.isInitialized) return true
+        val currentRevision = runCatching { Native.docContentRevision() }.getOrDefault(-1L)
+        if (currentRevision < 0L) return false
+        if (currentRevision == nativeFrameRevision) return true
+
         val target = nativeFrameFile(nativeFrame)
         target.parentFile?.mkdirs()
         val path = target.absolutePath
         val saved = runCatching { Native.saveProject(path) }.getOrDefault(false)
         if (!saved) return false
-        nativeFrameDirty = false
+        nativeFrameRevision = runCatching { Native.docContentRevision() }.getOrDefault(currentRevision)
         loadedNativeFramePath = path
         frameExposureFiles[nativeFrame] = path
         if (nativeFrame == 0) {
@@ -385,7 +388,7 @@ class DreamsStudioActivity : Activity() {
             Native.fitView()
         }
         nativeFrame = frame
-        nativeFrameDirty = false
+        nativeFrameRevision = Native.docContentRevision()
         Native.setTool(when (tool) { StudioTool.DRAW -> 0; StudioTool.ERASE -> 1; StudioTool.SELECT -> 3 })
         Native.setColor(brushColor)
         Native.setBrushValue(false, 0, brushSize)
@@ -547,7 +550,6 @@ class DreamsStudioActivity : Activity() {
         }
         if (!ok) toast("Não foi possível deformar. Verifica se a camada não está bloqueada.")
         else {
-            nativeFrameDirty = true
             Native.requestRender()
         }
         return ok
