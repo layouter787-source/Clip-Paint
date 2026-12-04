@@ -112,22 +112,20 @@ class HomeActivity : Activity() {
         val card = LinearLayout(this)
         card.orientation = LinearLayout.HORIZONTAL
         card.gravity = Gravity.CENTER_VERTICAL
-        val g = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor("#3B82F6"), Color.parseColor("#7C3AED")))
-        g.cornerRadius = dp(28f).toFloat()
-        card.background = ripple(g, 0x33FFFFFF)
-        card.elevation = dp(6f).toFloat()
+        card.background = ripple(roundBg(T.SURFACE2, dp(24f).toFloat()), 0x22FFFFFF)
+        card.elevation = dp(2f).toFloat()
         card.setPadding(dp(22f), dp(22f), dp(22f), dp(22f))
         val circle = FrameLayout(this)
-        circle.background = ovalBg(Color.parseColor("#33FFFFFF"))
+        circle.background = ovalBg(Color.parseColor("#45484B"))
         val ic = ImageView(this)
         ic.setImageResource(R.drawable.ic_plus)
-        ic.setColorFilter(Color.WHITE)
+        ic.setColorFilter(T.TEXT)
         circle.addView(ic, flp(dp(30f), dp(30f), Gravity.CENTER))
         card.addView(circle, lp(dp(56f), dp(56f)))
         val col = LinearLayout(this)
         col.orientation = LinearLayout.VERTICAL
-        col.addView(label(this, "Novo projeto", 20f, Color.WHITE, true))
-        col.addView(label(this, "Nome, tamanho e resolução", 13f, Color.parseColor("#CCFFFFFF")), lp(WRAP, WRAP).also { it.topMargin = dp(4f) })
+        col.addView(label(this, "Novo projeto", 20f, T.TEXT, true))
+        col.addView(label(this, "Nome, tamanho e resolução", 13f, T.DIM), lp(WRAP, WRAP).also { it.topMargin = dp(4f) })
         val cp = lp(0, WRAP)
         cp.weight = 1f
         cp.leftMargin = dp(16f)
@@ -135,7 +133,7 @@ class HomeActivity : Activity() {
         val go = ImageView(this)
         go.setImageResource(R.drawable.ic_back)
         go.rotation = 180f
-        go.setColorFilter(Color.WHITE)
+        go.setColorFilter(T.TEXT)
         card.addView(go, lp(dp(24f), dp(24f)))
         card.setOnClickListener { startActivity(Intent(this, NewProjectActivity::class.java)) }
         val lpp = lp(MATCH, WRAP)
