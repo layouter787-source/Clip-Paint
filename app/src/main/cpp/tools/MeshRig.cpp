@@ -31,6 +31,10 @@ bool inCircle(const Vec2& a,const Vec2& b,const Vec2& c,const Vec2& p) {
 MeshRigEngine& MeshRigEngine::get(){ static MeshRigEngine e; return e; }
 void MeshRigEngine::clear(){
     rest_.clear(); posed_.clear(); triangles_.clear();
+    resetHistory();
+}
+
+void MeshRigEngine::resetHistory() {
     undo_.clear(); redo_.clear();
     transactionActive_ = false; transactionChanged_ = false;
     transactionBefore_ = {};

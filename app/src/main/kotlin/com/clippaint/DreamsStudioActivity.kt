@@ -479,7 +479,18 @@ class DreamsStudioActivity : Activity() {
         saveMesh()
         meshModel = MeshModel()
         val file = meshFile(key)
-        if (Native.meshLoad(file.absolutePath)) meshModel.reloadFromNative()
+        if (Native.meshLoad(file.absolutePath)) {
+            meshModel.reloadFromNative()
+        } else {
+            // One-time import of mesh JSON saved by previous Clip Paint builds.
+            val legacy = Native.studioLoadProject(file.absolutePath)
+            if (legacy != null) {
+                runCatching {
+                    meshModel = MeshModel.fromLegacyJson(JSONObject(legacy))
+                    Native.meshSave(file.absolutePath)
+                }.onFailure { toast("Não foi possível importar a malha antiga") }
+            }
+        }
         meshTargetKey = key
         meshOverlay.model = meshModel
     }

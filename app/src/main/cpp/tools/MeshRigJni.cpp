@@ -27,6 +27,9 @@ extern "C" JNIEXPORT jintArray JNICALL Java_com_clippaint_Native_meshTriangles(J
     Engine& e=Engine::get();MeshSnapshot s;{std::lock_guard<std::mutex> g(e.mtx);s=MeshRigEngine::get().snapshot();}
     jintArray out=env->NewIntArray((jsize)s.triangles.size());if(out&&!s.triangles.empty())env->SetIntArrayRegion(out,0,(jsize)s.triangles.size(),s.triangles.data());return out;
 }
+extern "C" JNIEXPORT void JNICALL Java_com_clippaint_Native_meshResetHistory(JNIEnv*,jclass){
+    Engine& e=Engine::get(); std::lock_guard<std::mutex> g(e.mtx); MeshRigEngine::get().resetHistory();
+}
 extern "C" JNIEXPORT jboolean JNICALL Java_com_clippaint_Native_meshClearUndoable(JNIEnv*,jclass){
     Engine& e=Engine::get(); bool ok;
     { std::lock_guard<std::mutex> g(e.mtx); ok=MeshRigEngine::get().clearUndoable(); if(ok)e.ed.doc.clearRedoHistory(); }

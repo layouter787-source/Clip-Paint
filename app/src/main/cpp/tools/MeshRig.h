@@ -14,6 +14,7 @@ class MeshRigEngine {
 public:
     static MeshRigEngine& get();
     void clear();
+    void resetHistory();
     bool generateGrid(float left, float top, float right, float bottom, float spacing);
     bool addPoint(float x, float y);
     bool moveVertex(int index, float x, float y);

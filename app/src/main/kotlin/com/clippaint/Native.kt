@@ -49,6 +49,7 @@ object Native {
     @JvmStatic external fun meshReplace(vertices: FloatArray, triangles: IntArray): Boolean
     @JvmStatic external fun meshSave(path: String): Boolean
     @JvmStatic external fun meshLoad(path: String): Boolean
+    @JvmStatic external fun meshResetHistory()
     @JvmStatic external fun meshClearUndoable(): Boolean
     @JvmStatic external fun meshBeginEdit()
     @JvmStatic external fun meshCommitEdit(): Boolean

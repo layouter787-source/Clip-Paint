@@ -7,6 +7,8 @@ import android.graphics.Paint
 import android.graphics.PointF
 import android.view.MotionEvent
 import android.view.View
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -92,6 +94,42 @@ class MeshModel {
         }
     }
 
+    companion object {
+        fun fromLegacyJson(json: JSONObject): MeshModel {
+            val model = MeshModel()
+            val vertices = json.optJSONArray("vertices") ?: JSONArray()
+            for (i in 0 until min(vertices.length(), 600)) {
+                val v = vertices.optJSONArray(i) ?: continue
+                if (v.length() < 4) continue
+                val values = FloatArray(4) { v.optDouble(it).toFloat() }
+                if (values.any { !it.isFinite() }) continue
+                model.rest.add(PointF(values[0], values[1]))
+                model.posed.add(PointF(values[2], values[3]))
+            }
+            val faces = json.optJSONArray("triangles") ?: JSONArray()
+            for (i in 0 until faces.length()) {
+                val t = faces.optJSONArray(i) ?: continue
+                if (t.length() < 3) continue
+                val a = t.optInt(0, -1)
+                val b = t.optInt(1, -1)
+                val d = t.optInt(2, -1)
+                if (a in model.rest.indices && b in model.rest.indices && d in model.rest.indices) {
+                    model.triangles.add(intArrayOf(a, b, d))
+                }
+            }
+            val packed = FloatArray(model.rest.size * 4)
+            model.rest.indices.forEach { i ->
+                packed[i * 4] = model.rest[i].x
+                packed[i * 4 + 1] = model.rest[i].y
+                packed[i * 4 + 2] = model.posed[i].x
+                packed[i * 4 + 3] = model.posed[i].y
+            }
+            Native.meshReplace(packed, model.triangleArray())
+            Native.meshResetHistory()
+            model.pullNative()
+            return model
+        }
+    }
 }
 
 /** Canvas overlay used only while editing a mesh. Drawing remains in the native canvas below. */
