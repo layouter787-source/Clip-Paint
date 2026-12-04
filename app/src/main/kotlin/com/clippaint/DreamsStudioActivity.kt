@@ -392,8 +392,21 @@ class DreamsStudioActivity : Activity() {
         if (sourceChanged) Native.requestRender()
     }
 
+    private fun syncNativeAnimationPose() {
+        val clip = doc.selectedClip
+        val inAnimationMode = mode == StudioMode.PERFORM || mode == StudioMode.KEYFRAME
+        if (!inAnimationMode || clip == null ||
+            doc.currentFrame < clip.start || doc.currentFrame >= clip.start + clip.duration) {
+            Native.clearAnimationPose()
+            return
+        }
+        val pose = clip.poseAt(doc.localFrame(clip))
+        Native.setAnimationPose(pose.x, pose.y, pose.scale, pose.rotation, pose.opacity)
+    }
+
     private fun refresh() {
         if (::drawingCanvas.isInitialized && nativeFrame != doc.currentFrame) openNativeFrame(doc.currentFrame)
+        syncNativeAnimationPose()
         if (::meshOverlay.isInitialized) {
             if (playing) {
                 // Mesh JSON is not loaded/saved for every frame during playback.
@@ -674,7 +687,11 @@ class DreamsStudioActivity : Activity() {
         save()
         super.onPause()
     }
-    override fun onDestroy() { handler.removeCallbacks(playback); super.onDestroy() }
+    override fun onDestroy() {
+        handler.removeCallbacks(playback)
+        runCatching { Native.clearAnimationPose() }
+        super.onDestroy()
+    }
 }
 
 private class StudioStage(ctx: Context, private val doc: StudioDocument) : View(ctx) {
