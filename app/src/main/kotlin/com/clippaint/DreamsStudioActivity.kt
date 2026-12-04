@@ -78,6 +78,10 @@ class DreamsStudioActivity : Activity() {
     private lateinit var drawingCanvas: CanvasView
     private lateinit var sourceProject: Project
     private var nativeFrame = -1
+    private var nativeFrameDirty = false
+    private var loadedNativeFramePath: String? = null
+    private var timelineLayoutDuration = -1
+    private var timelineLayoutTrackCount = -1
     private lateinit var timeline: StudioTimeline
     private lateinit var timelineScroll: HorizontalScrollView
     private lateinit var status: TextView
@@ -135,7 +139,10 @@ class DreamsStudioActivity : Activity() {
         stage = StudioStage(this, doc).apply { visibility = View.GONE }
         val stageContainer = FrameLayout(this)
         drawingCanvas = CanvasView(this)
-        drawingCanvas.onTouchStart = { }
+        drawingCanvas.onTouchStart = {
+            if (playing) togglePlayback()
+            nativeFrameDirty = true
+        }
         stageContainer.addView(drawingCanvas, FrameLayout.LayoutParams(-1, -1))
         meshOverlay = MeshOverlayView(this, meshModel, { applyMeshDeformation() }, { saveMesh() })
         stageContainer.addView(meshOverlay, FrameLayout.LayoutParams(-1, -1))
@@ -281,6 +288,7 @@ class DreamsStudioActivity : Activity() {
         playing = !playing
         playbackTickNanos = 0L
         if (playing) {
+            saveMesh()
             Native.timelineReset(doc.currentFrame)
             handler.post(playback)
         } else {
@@ -300,11 +308,28 @@ class DreamsStudioActivity : Activity() {
         return File(dir, "frame_%04d.cpd".format(frame + 1))
     }
 
+    /**
+     * Untouched timeline frames inherit the most recent saved drawing (exposure).
+     * We only create a new .cpd file after the user actually changes that frame.
+     */
+    private fun resolveNativeFrameSource(frame: Int): File {
+        for (candidateFrame in frame downTo 0) {
+            val candidate = nativeFrameFile(candidateFrame)
+            if (candidate.isFile) return candidate
+        }
+        return nativeFrameFile(0)
+    }
+
     private fun saveNativeFrame() {
-        if (nativeFrame < 0 || !::sourceProject.isInitialized) return
-        runCatching {
-            Native.saveProject(nativeFrameFile(nativeFrame).absolutePath)
-            if (nativeFrame == 0) {
+        if (nativeFrame < 0 || !nativeFrameDirty || !::sourceProject.isInitialized) return
+        val target = nativeFrameFile(nativeFrame)
+        val path = target.absolutePath
+        val saved = runCatching { Native.saveProject(path) }.getOrDefault(false)
+        if (!saved) return
+        nativeFrameDirty = false
+        loadedNativeFramePath = path
+        if (nativeFrame == 0) {
+            runCatching {
                 Native.saveThumbnail(sourceProject.thumb(this).absolutePath, 512)
                 sourceProject.modified = System.currentTimeMillis()
                 ProjectStore.save(this, sourceProject)
@@ -313,47 +338,65 @@ class DreamsStudioActivity : Activity() {
     }
 
     private fun openNativeFrame(frame: Int) {
-        if (!::sourceProject.isInitialized) return
+        if (!::sourceProject.isInitialized || nativeFrame == frame) return
         if (nativeFrame >= 0) saveNativeFrame()
-        val target = nativeFrameFile(frame)
-        if (!target.exists() && nativeFrame >= 0) {
-            val previous = nativeFrameFile(nativeFrame)
-            if (previous.exists()) runCatching { previous.copyTo(target, overwrite = true) }
+
+        val source = resolveNativeFrameSource(frame)
+        val sourcePath = source.absolutePath
+        val sourceChanged = loadedNativeFramePath != sourcePath
+        if (sourceChanged) {
+            val opened = runCatching {
+                Native.openProject(sourcePath, sourceProject.w, sourceProject.h, sourceProject.transparent, sourceProject.dpi)
+            }.getOrDefault(false)
+            if (!opened) {
+                toast("Não foi possível abrir o frame ${frame + 1}")
+                return
+            }
+            loadedNativeFramePath = sourcePath
+            Native.setMargins(0f, 0f)
+            Native.fitView()
         }
-        Native.openProject(target.absolutePath, sourceProject.w, sourceProject.h, sourceProject.transparent, sourceProject.dpi)
         nativeFrame = frame
-        Native.setMargins(0f, 0f)
-        Native.fitView()
+        nativeFrameDirty = false
         Native.setTool(when (tool) { StudioTool.DRAW -> 0; StudioTool.ERASE -> 1; StudioTool.SELECT -> 3 })
         Native.setColor(brushColor)
         Native.setBrushValue(false, 0, brushSize)
-        Native.requestRender()
+        if (sourceChanged) Native.requestRender()
     }
 
     private fun refresh() {
         if (::drawingCanvas.isInitialized && nativeFrame != doc.currentFrame) openNativeFrame(doc.currentFrame)
         if (::meshOverlay.isInitialized) {
-            syncMeshForCurrentTarget()
-            meshOverlay.meshEditingEnabled = meshVisible
-            meshOverlay.invalidate()
+            if (playing) {
+                // Mesh JSON is not loaded/saved for every frame during playback.
+                meshOverlay.meshEditingEnabled = false
+            } else {
+                syncMeshForCurrentTarget()
+                meshOverlay.meshEditingEnabled = meshVisible
+                meshOverlay.invalidate()
+            }
         }
         if (::stage.isInitialized) {
             stage.mode = mode; stage.tool = tool; stage.onion = doc.onion
             stage.color = brushColor; stage.size = brushSize; stage.invalidate()
         }
-        if (::drawingCanvas.isInitialized) {
+        if (::drawingCanvas.isInitialized && !playing) {
             Native.setColor(brushColor)
             Native.setBrushValue(false, 0, brushSize)
             Native.requestRender()
         }
         if (::timeline.isInitialized) {
-            val timelineHeight = max(190, 25 + doc.tracks.size * 52)
-            timelineScroll.layoutParams = FrameLayout.LayoutParams(-1, dp(timelineHeight))
-            timeline.layoutParams = FrameLayout.LayoutParams(dp(92 + doc.duration * 7), dp(timelineHeight))
+            if (timelineLayoutDuration != doc.duration || timelineLayoutTrackCount != doc.tracks.size) {
+                val timelineHeight = max(190, 25 + doc.tracks.size * 52)
+                timelineScroll.layoutParams = FrameLayout.LayoutParams(-1, dp(timelineHeight))
+                timeline.layoutParams = FrameLayout.LayoutParams(dp(92 + doc.duration * 7), dp(timelineHeight))
+                timelineLayoutDuration = doc.duration
+                timelineLayoutTrackCount = doc.tracks.size
+            }
             timeline.invalidate()
         }
         if (::status.isInitialized) status.text = "${mode.title}   •   Frame ${doc.currentFrame + 1}/${doc.duration}   •   ${doc.fps} FPS   •   ${doc.tracks.size} faixas"
-        modeButtons.forEach { (m, b) -> b.background = ripple(bg(if (m == mode) Color.rgb(88, 91, 94) else Color.rgb(52, 54, 56), 9)) }
+        if (!playing) modeButtons.forEach { (m, b) -> b.background = ripple(bg(if (m == mode) Color.rgb(88, 91, 94) else Color.rgb(52, 54, 56), 9)) }
     }
 
 
@@ -462,7 +505,10 @@ class DreamsStudioActivity : Activity() {
             false
         }
         if (!ok) toast("Não foi possível deformar. Verifica se a camada não está bloqueada.")
-        else Native.requestRender()
+        else {
+            nativeFrameDirty = true
+            Native.requestRender()
+        }
         return ok
     }
 
