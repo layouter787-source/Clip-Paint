@@ -55,12 +55,12 @@ class AnimationActivity : Activity() {
         // palco amplo, ferramentas discretas e timeline persistente na base.
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(24, 25, 29))
+            setBackgroundColor(Color.rgb(28, 29, 30))
         }
         val top = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(8), dp(5), dp(8), dp(5))
-            setBackgroundColor(Color.rgb(31, 32, 37))
+            setBackgroundColor(Color.rgb(35, 36, 37))
         }
         top.addView(action("‹", "Voltar") { finish() }, lp(42, 40))
         val heading = LinearLayout(this).apply {
@@ -69,12 +69,12 @@ class AnimationActivity : Activity() {
         }
         heading.addView(TextView(this).apply {
             text = "CLIP PAINT"
-            setTextColor(Color.WHITE); textSize = 12f
+            setTextColor(Color.rgb(238, 238, 235)); textSize = 12f
             setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
         })
         heading.addView(TextView(this).apply {
-            text = "DREAMS • ANIMATION"
-            setTextColor(Color.LTGRAY); textSize = 9f; gravity = Gravity.CENTER
+            text = "ANIMATION WORKSPACE"
+            setTextColor(Color.rgb(164, 166, 168)); textSize = 9f; gravity = Gravity.CENTER
         })
         top.addView(heading, LinearLayout.LayoutParams(0, dp(40), 1f))
         top.addView(action("Salvar", "Guardar projeto") { saveDocument(); toast("Projeto guardado") }, lp(62, 40))
@@ -91,7 +91,7 @@ class AnimationActivity : Activity() {
         root.addView(stage, LinearLayout.LayoutParams(-1, 0, 1f))
 
         status = TextView(this).apply {
-            setTextColor(Color.LTGRAY); textSize = 10f
+            setTextColor(Color.rgb(178, 180, 181)); textSize = 10f
             setPadding(dp(12), dp(3), dp(12), dp(3))
             setBackgroundColor(Color.rgb(31, 32, 37))
         }
@@ -100,7 +100,7 @@ class AnimationActivity : Activity() {
         timeline = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(8), dp(6), dp(8), dp(8))
-            setBackgroundColor(Color.rgb(35, 36, 41))
+            setBackgroundColor(Color.rgb(39, 40, 41))
         }
         val transport = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         transport.addView(action("＋", "Adicionar frame") { addFrame() }, lp(38, 36))
@@ -132,8 +132,8 @@ class AnimationActivity : Activity() {
         timeline.addView(transportScroll)
 
         val trackTitle = TextView(this).apply {
-            text = "TIMELINE     •     DRAWING TRACK"
-            setTextColor(Color.rgb(190, 193, 201)); textSize = 9f
+            text = "TIMELINE  /  FRAMES"
+            setTextColor(Color.rgb(178, 180, 181)); textSize = 9f
             setPadding(dp(5), dp(5), dp(5), dp(3))
         }
         timeline.addView(trackTitle)
@@ -162,7 +162,7 @@ class AnimationActivity : Activity() {
             val b = action(if (i == project.currentFrame) "●\n${i + 1}" else "□\n${i + 1}", "Selecionar frame ${i + 1}") {
                 project.currentFrame = i; stage.invalidate(); refreshTimeline(); refreshStatus()
             }
-            b.background = rounded(if (i == project.currentFrame) Color.rgb(53, 112, 180) else Color.rgb(55, 58, 65))
+            b.background = rounded(if (i == project.currentFrame) Color.rgb(92, 96, 100) else Color.rgb(57, 59, 61))
             row.addView(b, lp(58, 54))
         }
         row.addView(action("＋", "Novo frame no fim") { addFrame() }, lp(50, 54))
@@ -174,7 +174,7 @@ class AnimationActivity : Activity() {
             val b = action(m.label, "Modo ${m.label}") {
                 mode = m; stage.mode = m; refreshModes(); refreshStatus(); stage.invalidate()
             }
-            b.background = rounded(if (mode == m) Color.rgb(48, 112, 180) else Color.rgb(55, 58, 65))
+            b.background = rounded(if (mode == m) Color.rgb(92, 96, 100) else Color.rgb(55, 58, 65))
             modeRow.addView(b, LinearLayout.LayoutParams(0, dp(42), 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
         }
     }
@@ -335,7 +335,7 @@ class AnimationActivity : Activity() {
 
     private fun action(text: String, description: String, run: () -> Unit) = TextView(this).apply {
         this.text = text; contentDescription = description
-        setTextColor(Color.WHITE); textSize = 12f; gravity = Gravity.CENTER
+        setTextColor(Color.rgb(238, 238, 235)); textSize = 12f; gravity = Gravity.CENTER
         setPadding(dp(5), dp(4), dp(5), dp(4))
         background = rounded(Color.rgb(55, 58, 65))
         setOnClickListener { run() }
@@ -351,7 +351,7 @@ class AnimationActivity : Activity() {
     override fun onDestroy() { handler.removeCallbacks(tick); super.onDestroy() }
 }
 
-private enum class AnimationMode(val label: String) { DRAW("Frame by Frame"), KEY("Keyframes"), BONES("Bones") }
+private enum class AnimationMode(val label: String) { DRAW("Desenhar"), ERASE("Apagar"), KEY("Keyframes"), BONES("Rig") }
 private data class AnimationStroke(val color: Int, val width: Float, val points: MutableList<PointF> = mutableListOf())
 private data class AnimationFrame(val strokes: MutableList<AnimationStroke> = mutableListOf()) {
     fun deepCopy() = AnimationFrame(strokes.map { AnimationStroke(it.color, it.width, it.points.map { p -> PointF(p.x,p.y) }.toMutableList()) }.toMutableList())
@@ -449,7 +449,7 @@ private class AnimationStage(ctx: android.content.Context, private val doc: Anim
     private var draggingBone = -1
     private var draggingEnd = false
     private var selectedColor = Color.BLACK
-    private val colors = intArrayOf(Color.BLACK, Color.RED, Color.BLUE, Color.rgb(0,140,80), Color.MAGENTA, Color.rgb(255,140,0))
+    private val colors = intArrayOf(Color.BLACK, Color.rgb(145, 145, 145), Color.rgb(95, 100, 105), Color.rgb(165, 165, 165), Color.rgb(120, 120, 120), Color.rgb(205, 205, 205))
     private var colorIndex = 0
     fun nextColor() { colorIndex = (colorIndex + 1) % colors.size; selectedColor = colors[colorIndex]; invalidate() }
 
@@ -494,10 +494,10 @@ private class AnimationStage(ctx: android.content.Context, private val doc: Anim
         for ((i,b) in rig.withIndex()) {
             val sx=board.left+b.start.x*board.width(); val sy=board.top+b.start.y*board.height()
             val ex=board.left+b.end.x*board.width(); val ey=board.top+b.end.y*board.height()
-            paint.color=Color.rgb(30,120,210); paint.strokeWidth=dp(5).toFloat(); paint.style=Paint.Style.STROKE
+            paint.color=Color.rgb(105, 110, 114); paint.strokeWidth=dp(5).toFloat(); paint.style=Paint.Style.STROKE
             canvas.drawLine(sx,sy,ex,ey,paint)
             paint.style=Paint.Style.FILL; paint.color=Color.WHITE; canvas.drawCircle(sx,sy,dp(7).toFloat(),paint); canvas.drawCircle(ex,ey,dp(7).toFloat(),paint)
-            paint.color=Color.rgb(20,80,150); paint.style=Paint.Style.STROKE; paint.strokeWidth=dp(2).toFloat(); canvas.drawCircle(sx,sy,dp(7).toFloat(),paint); canvas.drawCircle(ex,ey,dp(7).toFloat(),paint)
+            paint.color=Color.rgb(70, 74, 78); paint.style=Paint.Style.STROKE; paint.strokeWidth=dp(2).toFloat(); canvas.drawCircle(sx,sy,dp(7).toFloat(),paint); canvas.drawCircle(ex,ey,dp(7).toFloat(),paint)
             if(i==doc.bones.lastIndex) { paint.style=Paint.Style.FILL; paint.textSize=dp(10).toFloat(); canvas.drawText("Arraste os pontos para ajustar o rig",board.left+dp(10),board.bottom-dp(12),paint) }
         }
     }
@@ -511,6 +511,10 @@ private class AnimationStage(ctx: android.content.Context, private val doc: Anim
                 if(mode==AnimationMode.DRAW) {
                     active=AnimationStroke(selectedColor,4f); active!!.points.add(PointF(nx,ny))
                     doc.frames[doc.currentFrame].strokes.add(active!!)
+                } else if(mode==AnimationMode.ERASE) {
+                    val strokes = doc.frames[doc.currentFrame].strokes
+                    val hit = strokes.indexOfLast { stroke -> stroke.points.any { p -> hypot((p.x-nx).toDouble(), (p.y-ny).toDouble()) < .035 } }
+                    if (hit >= 0) strokes.removeAt(hit)
                 } else if(mode==AnimationMode.BONES) {
                     var best=Float.MAX_VALUE
                     doc.bones.forEachIndexed { i,b ->
@@ -524,6 +528,11 @@ private class AnimationStage(ctx: android.content.Context, private val doc: Anim
             }
             MotionEvent.ACTION_MOVE -> {
                 if(mode==AnimationMode.DRAW) active?.points?.add(PointF(nx,ny))
+                if(mode==AnimationMode.ERASE) {
+                    val strokes = doc.frames[doc.currentFrame].strokes
+                    val hit = strokes.indexOfLast { stroke -> stroke.points.any { p -> hypot((p.x-nx).toDouble(), (p.y-ny).toDouble()) < .035 } }
+                    if (hit >= 0) strokes.removeAt(hit)
+                }
                 if(mode==AnimationMode.BONES && draggingBone>=0) {
                     val b=doc.bones[draggingBone]
                     if(draggingEnd) b.end.set(nx,ny) else b.start.set(nx,ny)
