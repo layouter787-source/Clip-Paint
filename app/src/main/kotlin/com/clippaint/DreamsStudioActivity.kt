@@ -104,7 +104,8 @@ class DreamsStudioActivity : Activity() {
             refresh()
             val framePeriodNanos = 1_000_000_000L / doc.fps.coerceIn(1, 60)
             val workNanos = (System.nanoTime() - now).coerceAtLeast(0L)
-            val delayMillis = ((framePeriodNanos - workNanos).coerceAtLeast(0L) / 1_000_000L)
+            val remainingNanos = (framePeriodNanos - workNanos).coerceAtLeast(0L)
+            val delayMillis = (remainingNanos + 999_999L) / 1_000_000L
             handler.postDelayed(this, delayMillis)
         }
     }
