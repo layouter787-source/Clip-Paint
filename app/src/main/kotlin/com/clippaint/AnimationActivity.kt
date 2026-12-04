@@ -111,7 +111,15 @@ class AnimationActivity : Activity() {
         transport.addView(action("Onion", "Alternar onion skin") {
             onionSkin = !onionSkin; stage.onionSkin = onionSkin; stage.invalidate(); refreshStatus()
         }, lp(56, 36))
-        transport.addView(action("Key", "Criar keyframe") { addKeyframe() }, lp(48, 36))
+        transport.addView(action("Key", "Criar keyframe de transformação e rig") { addKeyframe() }, lp(48, 36))
+        transport.addView(action("Rig +", "Adicionar osso ao esqueleto") { addBone() }, lp(54, 36))
+        transport.addView(action("X−", "Mover para esquerda") { adjustPose(dx = -.03f) }, lp(38, 36))
+        transport.addView(action("X+", "Mover para direita") { adjustPose(dx = .03f) }, lp(38, 36))
+        transport.addView(action("R−", "Rodar menos") { adjustPose(dr = -10f) }, lp(38, 36))
+        transport.addView(action("R+", "Rodar mais") { adjustPose(dr = 10f) }, lp(38, 36))
+        transport.addView(action("S−", "Diminuir escala") { adjustPose(ds = -.1f) }, lp(38, 36))
+        transport.addView(action("S+", "Aumentar escala") { adjustPose(ds = .1f) }, lp(38, 36))
+        transport.addView(action("Cor", "Alternar cor do traço") { stage.nextColor() }, lp(42, 36))
         transport.addView(action("FPS $fps", "Alterar velocidade") {
             fps = if (fps == 12) 24 else if (fps == 24) 8 else 12
             refreshStatus(); refreshTimeline()
