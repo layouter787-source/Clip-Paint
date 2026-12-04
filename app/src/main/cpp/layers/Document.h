@@ -45,6 +45,17 @@ struct DocState {
     std::shared_ptr<const Mask> selection;  // nullptr = sem selecao
 };
 
+// Snapshot leve para alternar entre desenhos/frames. Os tiles usam shared_ptr;
+// o primeiro desenho posterior faz copy-on-write, sem duplicar o documento todo.
+struct DocumentFrameSnapshot {
+    DocState state;
+    Color paper{1.0f, 1.0f, 1.0f, 1.0f};
+    bool paperVisible = true;
+    int width = 0;
+    int height = 0;
+    uint32_t nextLayerId = 1;
+};
+
 // Parametros de um "dab" (carimbo) do pincel.
 struct DabParams {
     float x = 0, y = 0;
@@ -79,6 +90,8 @@ public:
     uint32_t structRev = 1;
     uint64_t contentRevision() const { return contentRevision_; }
     void touch();
+    DocumentFrameSnapshot captureFrame() const;
+    bool restoreFrame(const DocumentFrameSnapshot& snapshot);
 
     Layer& activeLayer() { return state.layers[state.active]; }
     const Layer& activeLayer() const { return state.layers[state.active]; }

@@ -60,6 +60,39 @@ void Document::create(int w, int h) {
     touch();
 }
 
+DocumentFrameSnapshot Document::captureFrame() const {
+    DocumentFrameSnapshot snapshot;
+    snapshot.state = state;
+    snapshot.paper = paper;
+    snapshot.paperVisible = paperVisible;
+    snapshot.width = w_;
+    snapshot.height = h_;
+    snapshot.nextLayerId = nextLayerId_;
+    return snapshot;
+}
+
+bool Document::restoreFrame(const DocumentFrameSnapshot& snapshot) {
+    if (snapshot.width != w_ || snapshot.height != h_ ||
+        snapshot.state.layers.empty() || snapshot.state.layers.size() > kMaxLayers) {
+        return false;
+    }
+
+    state = snapshot.state;
+    state.active = clampi(state.active, 0, static_cast<int>(state.layers.size()) - 1);
+    paper = snapshot.paper;
+    paperVisible = snapshot.paperVisible;
+    nextLayerId_ = std::max<uint32_t>(1, snapshot.nextLayerId);
+
+    // Undo is intentionally reset when switching project documents, matching
+    // the behavior of loading a .cpd from disk.
+    undo_.clear();
+    redo_.clear();
+    dirtyTiles_.clear();
+    dirtyTileKeys_.clear();
+    touch();
+    return true;
+}
+
 bool Document::setActive(int i) {
     if (i < 0 || i >= layerCount()) return false;
     state.active = i;

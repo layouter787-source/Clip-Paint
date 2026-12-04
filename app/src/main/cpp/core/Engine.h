@@ -5,8 +5,10 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <list>
 #include <mutex>
 #include <thread>
+#include <unordered_map>
 
 #include "Editor.h"
 #include "InputManager.h"
@@ -37,8 +39,22 @@ public:
     void clearAnimationPose();
 
 private:
+    struct CachedFrame {
+        DocumentFrameSnapshot snapshot;
+        uint64_t modifiedSeconds = 0;
+        uint64_t fileSize = 0;
+    };
+
     void renderLoop();
     void frame();
+    void cacheFrame(const std::string& path);
+    bool restoreCachedFrame(const std::string& path);
+    void touchFrameCache(const std::string& path);
+    void trimFrameCache();
+
+    static constexpr size_t kFrameCacheLimit = 4;
+    std::unordered_map<std::string, CachedFrame> frameCache_;
+    std::list<std::string> frameCacheLru_;
 
     InputManager input_;
     Renderer rd_;

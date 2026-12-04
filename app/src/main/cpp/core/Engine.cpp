@@ -1,12 +1,26 @@
 #include "Engine.h"
 
 #include <android/log.h>
+#include <sys/stat.h>
+#include <algorithm>
 
 #include "../third_party/animbrush/include/animbrush/animbrush.hpp"
 #include "Overlay.h"
 
 #define ELOGI(...) __android_log_print(ANDROID_LOG_INFO, "ClipPaint", __VA_ARGS__)
 #define ELOGE(...) __android_log_print(ANDROID_LOG_ERROR, "ClipPaint", __VA_ARGS__)
+
+namespace {
+
+bool getFileStamp(const std::string& path, uint64_t& modifiedSeconds, uint64_t& fileSize) {
+    struct stat st {};
+    if (stat(path.c_str(), &st) != 0 || st.st_size < 0) return false;
+    modifiedSeconds = static_cast<uint64_t>(st.st_mtime);
+    fileSize = static_cast<uint64_t>(st.st_size);
+    return true;
+}
+
+} // namespace
 
 namespace ClipPaint {
 
@@ -50,10 +64,18 @@ bool Engine::openProject(const std::string& path, int w, int h, bool transparent
         ed.cancelCanvasAction();
         if (ed.transforming) ed.cancelTransform();
         bool loaded = false;
-        if (fileExists(path)) loaded = loadProject(ed.doc, path);
+        if (fileExists(path)) {
+            loaded = restoreCachedFrame(path);
+            if (!loaded) {
+                loaded = loadProject(ed.doc, path);
+                if (loaded) cacheFrame(path);
+            }
+        }
         if (!loaded) {
             ed.doc.create(w, h);
             ed.doc.paperVisible = !transparent;
+            frameCache_.erase(path);
+            frameCacheLru_.remove(path);
         }
         ed.xform = LayerXform();
         ed.dpi = dpi;
@@ -68,7 +90,54 @@ bool Engine::saveProject(const std::string& path) {
     std::lock_guard<std::mutex> g(mtx);
     if (ed.transforming) ed.applyTransform();
     ed.savePrefs();
-    return ClipPaint::saveProject(ed.doc, path);
+    const bool saved = ClipPaint::saveProject(ed.doc, path);
+    if (saved) cacheFrame(path);
+    return saved;
+}
+
+void Engine::touchFrameCache(const std::string& path) {
+    frameCacheLru_.remove(path);
+    frameCacheLru_.push_front(path);
+}
+
+void Engine::trimFrameCache() {
+    while (frameCache_.size() > kFrameCacheLimit && !frameCacheLru_.empty()) {
+        const std::string oldest = frameCacheLru_.back();
+        frameCacheLru_.pop_back();
+        frameCache_.erase(oldest);
+    }
+}
+
+void Engine::cacheFrame(const std::string& path) {
+    uint64_t modifiedSeconds = 0;
+    uint64_t fileSize = 0;
+    if (!getFileStamp(path, modifiedSeconds, fileSize)) return;
+
+    CachedFrame cached;
+    cached.snapshot = ed.doc.captureFrame();
+    cached.modifiedSeconds = modifiedSeconds;
+    cached.fileSize = fileSize;
+    frameCache_.insert_or_assign(path, std::move(cached));
+    touchFrameCache(path);
+    trimFrameCache();
+}
+
+bool Engine::restoreCachedFrame(const std::string& path) {
+    auto it = frameCache_.find(path);
+    if (it == frameCache_.end()) return false;
+
+    uint64_t modifiedSeconds = 0;
+    uint64_t fileSize = 0;
+    if (!getFileStamp(path, modifiedSeconds, fileSize) ||
+        modifiedSeconds != it->second.modifiedSeconds || fileSize != it->second.fileSize ||
+        !ed.doc.restoreFrame(it->second.snapshot)) {
+        frameCache_.erase(it);
+        frameCacheLru_.remove(path);
+        return false;
+    }
+
+    touchFrameCache(path);
+    return true;
 }
 
 bool Engine::exportPng(const std::string& path) {
