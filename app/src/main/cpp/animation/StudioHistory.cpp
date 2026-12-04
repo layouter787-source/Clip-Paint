@@ -112,6 +112,12 @@ void StudioHistory::forgetLastRasterAction() {
     if (!undoOrder_.empty() && undoOrder_.back() == Raster) undoOrder_.pop_back();
 }
 
+void StudioHistory::forgetOldestRasterAction() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = std::find(undoOrder_.begin(), undoOrder_.end(), Raster);
+    if (it != undoOrder_.end()) undoOrder_.erase(it);
+}
+
 void StudioHistory::clearRasterActions() {
     std::lock_guard<std::mutex> lock(mutex_);
     undoOrder_.erase(std::remove(undoOrder_.begin(), undoOrder_.end(), Raster), undoOrder_.end());

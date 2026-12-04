@@ -278,6 +278,7 @@ void Document::trimHistory() {
     while (!undo_.empty() && (undo_.size() > 100 || total > 8000)) {
         total -= undo_.front().cost;
         undo_.erase(undo_.begin());
+        StudioHistory::get().forgetOldestRasterAction();
     }
 }
 

@@ -24,6 +24,7 @@ public:
 
     void recordRasterAction();
     void forgetLastRasterAction();
+    void forgetOldestRasterAction();
     void clearRasterActions();
     void completeRasterUndo();
     void completeRasterRedo();
