@@ -198,7 +198,7 @@ class MeshOverlayView(
     private val onCommitDeformation: () -> Boolean,
     private val onMeshChanged: () -> Unit
 ) : View(context) {
-    var enabled = false
+    var meshEditingEnabled = false
         set(value) { field = value; invalidate() }
     var mode = MeshEditMode.ADD
         set(value) { field = value; invalidate() }
@@ -229,7 +229,7 @@ class MeshOverlayView(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (!enabled || model.rest.isEmpty()) return
+        if (!meshEditingEnabled || model.rest.isEmpty()) return
         linePaint.alpha = 210
         model.triangles.forEach { tri ->
             if (tri.any { it !in model.posed.indices }) return@forEach
@@ -259,7 +259,7 @@ class MeshOverlayView(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (!enabled) return false
+        if (!meshEditingEnabled) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
