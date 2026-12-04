@@ -9,6 +9,7 @@
 #include <mutex>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "Editor.h"
 #include "InputManager.h"
@@ -51,8 +52,10 @@ private:
     bool restoreCachedFrame(const std::string& path);
     void touchFrameCache(const std::string& path);
     void trimFrameCache();
+    size_t frameCacheBytes() const;
 
     static constexpr size_t kFrameCacheLimit = 4;
+    static constexpr size_t kFrameCacheBudgetBytes = 48ULL * 1024ULL * 1024ULL;
     std::unordered_map<std::string, CachedFrame> frameCache_;
     std::list<std::string> frameCacheLru_;
 

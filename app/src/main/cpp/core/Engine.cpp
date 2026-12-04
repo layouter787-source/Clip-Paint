@@ -100,8 +100,35 @@ void Engine::touchFrameCache(const std::string& path) {
     frameCacheLru_.push_front(path);
 }
 
+size_t Engine::frameCacheBytes() const {
+    std::unordered_set<const Tile*> uniqueTiles;
+    std::unordered_set<const Mask*> uniqueMasks;
+    size_t bytes = frameCache_.size() * sizeof(CachedFrame);
+
+    for (const auto& item : frameCache_) {
+        const CachedFrame& cached = item.second;
+        const auto& state = cached.snapshot.state;
+        bytes += item.first.capacity();
+        bytes += state.layers.capacity() * sizeof(Layer);
+        for (const Layer& layer : state.layers) {
+            bytes += layer.name.capacity();
+            bytes += layer.tiles.capacity() * sizeof(TilePtr);
+            for (const TilePtr& tile : layer.tiles) {
+                if (tile) uniqueTiles.insert(tile.get());
+            }
+        }
+        if (state.selection) uniqueMasks.insert(state.selection.get());
+    }
+
+    bytes += uniqueTiles.size() * sizeof(Tile);
+    for (const Mask* mask : uniqueMasks) bytes += mask->capacity();
+    return bytes;
+}
+
 void Engine::trimFrameCache() {
-    while (frameCache_.size() > kFrameCacheLimit && !frameCacheLru_.empty()) {
+    while ((frameCache_.size() > kFrameCacheLimit ||
+            frameCacheBytes() > kFrameCacheBudgetBytes) &&
+           !frameCacheLru_.empty()) {
         const std::string oldest = frameCacheLru_.back();
         frameCacheLru_.pop_back();
         frameCache_.erase(oldest);
