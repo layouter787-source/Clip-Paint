@@ -171,10 +171,12 @@ class AnimationActivity : Activity() {
     }
 
     private fun exportPngSequence() {
+        val oldFrame = project.currentFrame
+        val oldOnion = stage.onionSkin
         try {
             val dir = File(getExternalFilesDir(null), "exports").apply { mkdirs() }
             val zipFile = File(dir, "clip_paint_frames.zip")
-            val oldFrame = project.currentFrame
+            stage.onionSkin = false
             ZipOutputStream(FileOutputStream(zipFile)).use { zip ->
                 for (i in 0 until project.frameCount) {
                     project.currentFrame = i
@@ -186,11 +188,13 @@ class AnimationActivity : Activity() {
                     bitmap.recycle()
                 }
             }
-            project.currentFrame = oldFrame
-            stage.invalidate(); refreshTimeline()
             toast("Sequência PNG exportada: " + zipFile.absolutePath)
         } catch (e: Exception) {
             toast("Falha ao exportar PNG: " + (e.message ?: "erro desconhecido"))
+        } finally {
+            project.currentFrame = oldFrame
+            stage.onionSkin = oldOnion
+            stage.invalidate(); refreshTimeline(); refreshStatus()
         }
     }
 
@@ -359,8 +363,8 @@ private class AnimationStage(ctx: android.content.Context, private val doc: Anim
         paint.color = Color.LTGRAY; paint.style=Paint.Style.STROKE; paint.strokeWidth=1f; canvas.drawRect(board,paint)
         val pose = doc.poseAt(doc.currentFrame)
         canvas.save()
-        canvas.translate(board.left + pose.x*board.width(), board.top + pose.y*board.height())
-        canvas.rotate(pose.rotation)
+        canvas.translate(pose.x*board.width(), pose.y*board.height())
+        canvas.rotate(pose.rotation, board.centerX(), board.centerY())
         canvas.scale(pose.scale,pose.scale,board.centerX(),board.centerY())
         if (onionSkin && doc.currentFrame > 0) {
             doc.frames[doc.currentFrame - 1].strokes.forEach { drawStroke(canvas, it, 42) }
