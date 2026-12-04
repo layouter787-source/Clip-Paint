@@ -200,6 +200,51 @@ void StudioHistory::completeRasterRedo() {
     undoOrder_.push_back(Raster);
 }
 
+void StudioHistory::recordMeshAction() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    undoOrder_.push_back(Mesh);
+    redo_.clear();
+    redoOrder_.clear();
+    trimLocked();
+}
+
+void StudioHistory::completeMeshUndo() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (undoOrder_.empty() || undoOrder_.back() != Mesh) return;
+    undoOrder_.pop_back();
+    redoOrder_.push_back(Mesh);
+}
+
+void StudioHistory::completeMeshRedo() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (redoOrder_.empty() || redoOrder_.back() != Mesh) return;
+    redoOrder_.pop_back();
+    undoOrder_.push_back(Mesh);
+}
+
+void StudioHistory::forgetLastMeshAction() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!undoOrder_.empty() && undoOrder_.back() == Mesh) undoOrder_.pop_back();
+}
+
+void StudioHistory::forgetOldestMeshUndoAction() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = std::find(undoOrder_.begin(), undoOrder_.end(), Mesh);
+    if (it != undoOrder_.end()) undoOrder_.erase(it);
+}
+
+void StudioHistory::forgetOldestMeshRedoAction() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = std::find(redoOrder_.begin(), redoOrder_.end(), Mesh);
+    if (it != redoOrder_.end()) redoOrder_.erase(it);
+}
+
+void StudioHistory::clearMeshActions() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    undoOrder_.erase(std::remove(undoOrder_.begin(), undoOrder_.end(), Mesh), undoOrder_.end());
+    redoOrder_.erase(std::remove(redoOrder_.begin(), redoOrder_.end(), Mesh), redoOrder_.end());
+}
+
 StudioHistory::Action StudioHistory::lastUndoAction() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return undoOrder_.empty() ? None : undoOrder_.back();

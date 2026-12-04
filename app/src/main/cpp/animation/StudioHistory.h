@@ -12,7 +12,7 @@ namespace ClipPaint {
 // Timeline snapshots are bounded; raster pixels remain in Document's COW history.
 class StudioHistory {
 public:
-    enum Action : uint8_t { None = 0, Studio = 1, Raster = 2 };
+    enum Action : uint8_t { None = 0, Studio = 1, Raster = 2, Mesh = 3 };
 
     static StudioHistory& get();
     static bool saveProjectFile(const std::string& path, const std::string& state);
@@ -31,6 +31,13 @@ public:
     void clearRasterActions();
     void completeRasterUndo();
     void completeRasterRedo();
+    void recordMeshAction();
+    void completeMeshUndo();
+    void completeMeshRedo();
+    void forgetLastMeshAction();
+    void forgetOldestMeshUndoAction();
+    void forgetOldestMeshRedoAction();
+    void clearMeshActions();
 
     Action lastUndoAction() const;
     Action lastRedoAction() const;
@@ -41,7 +48,7 @@ private:
     void trimLocked();
     size_t bytesLocked() const;
 
-    static constexpr size_t kMaxSnapshots = 64;
+    static constexpr size_t kMaxSnapshots = 512;
     static constexpr size_t kMaxBytes = 32ULL * 1024ULL * 1024ULL;
     static constexpr size_t kMaxSnapshotBytes = 8ULL * 1024ULL * 1024ULL;
 
