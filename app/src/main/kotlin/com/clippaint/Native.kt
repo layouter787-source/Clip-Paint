@@ -52,9 +52,10 @@ object Native {
     // ---- interpolacao de transformacoes de clips (motor C++) ----
     @JvmStatic external fun animationClearAll()
     @JvmStatic external fun animationClearClip(clipId: Long)
+    @JvmStatic external fun animationSetBasePose(clipId: Long, x: Float, y: Float, scale: Float, rotation: Float, opacity: Float)
     @JvmStatic external fun animationSetKeyframe(clipId: Long, frame: Int, x: Float, y: Float, scale: Float, rotation: Float, opacity: Float)
     @JvmStatic external fun animationRemoveKeyframe(clipId: Long, frame: Int)
-    @JvmStatic external fun animationEvaluatePose(clipId: Long, frame: Int, baseX: Float, baseY: Float, baseScale: Float, baseRotation: Float, baseOpacity: Float, outPose: FloatArray): Boolean
+    @JvmStatic external fun animationEvaluatePose(clipId: Long, frame: Int, outPose: FloatArray): Boolean
 
     // ---- estado (consultado por polling) ----
     /** [podeDesfazer, podeRefazer, ferramenta, transformando, temSelecao, cor, camadaAtiva, nCamadas, revisao, toastSeq] */
