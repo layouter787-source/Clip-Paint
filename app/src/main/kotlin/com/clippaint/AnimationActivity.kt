@@ -91,6 +91,13 @@ class AnimationActivity : Activity() {
         controls.addView(action("▶", "Reproduzir / pausar") { togglePlay() }, lp(48, 42))
         controls.addView(action("▶|", "Próximo frame") { step(1) }, lp(48, 42))
         controls.addView(action("Key", "Criar keyframe") { addKeyframe() }, lp(62, 42))
+        controls.addView(action("X−", "Mover transformação para a esquerda") { adjustPose(dx = -.03f) }, lp(42, 42))
+        controls.addView(action("X+", "Mover transformação para a direita") { adjustPose(dx = .03f) }, lp(42, 42))
+        controls.addView(action("R−", "Rodar menos") { adjustPose(dr = -10f) }, lp(42, 42))
+        controls.addView(action("R+", "Rodar mais") { adjustPose(dr = 10f) }, lp(42, 42))
+        controls.addView(action("S−", "Reduzir escala") { adjustPose(ds = -.1f) }, lp(42, 42))
+        controls.addView(action("S+", "Aumentar escala") { adjustPose(ds = .1f) }, lp(42, 42))
+        controls.addView(action("Cor", "Alternar cor do desenho") { stage.nextColor() }, lp(48, 42))
         controls.addView(action("Rig", "Adicionar articulação") { addBone() }, lp(58, 42))
         controls.addView(action("FPS", "Alterar velocidade") {
             fps = if (fps == 12) 24 else if (fps == 24) 8 else 12
@@ -156,6 +163,14 @@ class AnimationActivity : Activity() {
         project.keys.add(AnimationKey(project.currentFrame, pose.x, pose.y, pose.rotation, pose.scale))
         project.keys.sortBy { it.frame }
         stage.invalidate(); toast("Keyframe criado no frame ${project.currentFrame + 1}")
+    }
+
+    private fun adjustPose(dx: Float = 0f, dr: Float = 0f, ds: Float = 0f) {
+        val p = project.poseAt(project.currentFrame)
+        project.keys.removeAll { it.frame == project.currentFrame }
+        project.keys.add(AnimationKey(project.currentFrame, p.x + dx, p.y, p.rotation + dr, (p.scale + ds).coerceIn(.2f, 4f)))
+        project.keys.sortBy { it.frame }
+        stage.invalidate(); refreshStatus()
     }
 
     private fun addBone() {
@@ -290,7 +305,7 @@ private class AnimationStage(ctx: android.content.Context, private val doc: Anim
     private var active: AnimationStroke? = null
     private var draggingBone = -1
     private var draggingEnd = false
-    private var selectedColor = Color.BLACK
+    private var selectedColor = Color.BLACK\n    private val colors = intArrayOf(Color.BLACK, Color.RED, Color.BLUE, Color.rgb(0,140,80), Color.MAGENTA, Color.rgb(255,140,0))\n    private var colorIndex = 0\n    fun nextColor() { colorIndex = (colorIndex + 1) % colors.size; selectedColor = colors[colorIndex]; invalidate() }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
