@@ -45,6 +45,10 @@ object Native {
     /** [acao, indice, nPonteiros, tempo] + por ponteiro [id, tipo, x, y, pressao, nHist] + nHist*[x, y, pressao, tempo] */
     @JvmStatic external fun touch(data: DoubleArray)
 
+    // ---- relogio da timeline (motor de animacao C++) ----
+    @JvmStatic external fun timelineReset(frame: Int)
+    @JvmStatic external fun timelineAdvance(duration: Int, fps: Int, elapsedNanos: Long): Int
+
     // ---- estado (consultado por polling) ----
     /** [podeDesfazer, podeRefazer, ferramenta, transformando, temSelecao, cor, camadaAtiva, nCamadas, revisao, toastSeq] */
     @JvmStatic external fun state(): IntArray
