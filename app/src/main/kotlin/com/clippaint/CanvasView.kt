@@ -10,6 +10,7 @@ import java.nio.ByteOrder
 /** Superficie do canvas: a renderizacao (OpenGL ES 3) e feita no motor nativo; aqui so repassamos os toques. */
 class CanvasView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
     var onTouchStart: (() -> Unit)? = null
+    var animationTouchInterceptor: ((MotionEvent) -> Boolean)? = null
     private var touchBuffer = ByteBuffer.allocateDirect(64 * java.lang.Double.BYTES)
         .order(ByteOrder.nativeOrder())
     private var touchData = touchBuffer.asDoubleBuffer()
@@ -31,6 +32,13 @@ class CanvasView(context: Context) : SurfaceView(context), SurfaceHolder.Callbac
     }
 
     override fun onTouchEvent(ev: MotionEvent): Boolean {
+        if (animationTouchInterceptor?.invoke(ev) == true) {
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                onTouchStart?.invoke()
+            }
+            return true
+        }
         val action = ev.actionMasked
         if (action == MotionEvent.ACTION_DOWN) {
             parent?.requestDisallowInterceptTouchEvent(true)
