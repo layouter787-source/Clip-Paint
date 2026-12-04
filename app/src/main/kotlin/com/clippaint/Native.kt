@@ -2,6 +2,7 @@ package com.clippaint
 
 import android.content.res.AssetManager
 import android.view.Surface
+import java.nio.ByteBuffer
 
 /** Ponte JNI para o motor nativo em C++ (libnative-lib.so). */
 object Native {
@@ -46,7 +47,7 @@ object Native {
     @JvmStatic external fun meshReplace(vertices: FloatArray, triangles: IntArray): Boolean
 
     /** [acao, indice, nPonteiros, tempo] + por ponteiro [id, tipo, x, y, pressao, nHist] + nHist*[x, y, pressao, tempo] */
-    @JvmStatic external fun touch(data: DoubleArray, usedLength: Int)
+    @JvmStatic external fun touch(data: ByteBuffer, usedLength: Int)
 
     // ---- relogio da timeline (motor de animacao C++) ----
     @JvmStatic external fun timelineReset(frame: Int)
