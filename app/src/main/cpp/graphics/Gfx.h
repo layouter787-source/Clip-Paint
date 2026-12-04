@@ -111,7 +111,7 @@ public:
 
     void syncDocument(Document& doc, const LayerXform& xf);
     void drawCanvas(const Document& doc, const ViewState& view, float timeSec, bool showSelection,
-                    float uiScale);
+                    float uiScale, float canvasOpacity = 1.0f);
     // Textura RGBA8 pre-multiplicada (ex.: pre-visualizacao de pincel). Retorna 0 se falhar.
     GLuint uploadTexture(int w, int h, const uint8_t* rgbaPremult);
     // Miniatura de camada (usa a textura da propria camada).
