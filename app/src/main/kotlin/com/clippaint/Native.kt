@@ -46,7 +46,7 @@ object Native {
     @JvmStatic external fun meshReplace(vertices: FloatArray, triangles: IntArray): Boolean
 
     /** [acao, indice, nPonteiros, tempo] + por ponteiro [id, tipo, x, y, pressao, nHist] + nHist*[x, y, pressao, tempo] */
-    @JvmStatic external fun touch(data: DoubleArray)
+    @JvmStatic external fun touch(data: DoubleArray, usedLength: Int)
 
     // ---- relogio da timeline (motor de animacao C++) ----
     @JvmStatic external fun timelineReset(frame: Int)
