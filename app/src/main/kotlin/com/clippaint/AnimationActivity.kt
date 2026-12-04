@@ -105,6 +105,7 @@ class AnimationActivity : Activity() {
         val transport = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         transport.addView(action("＋", "Adicionar frame") { addFrame() }, lp(38, 36))
         transport.addView(action("−", "Eliminar frame atual") { deleteFrame() }, lp(38, 36))
+        transport.addView(action("Limpar", "Apagar todos os traços do frame atual") { clearFrame() }, lp(58, 36))
         transport.addView(action("◀", "Frame anterior") { step(-1) }, lp(38, 36))
         transport.addView(action(if (playing) "Ⅱ" else "▶", "Reproduzir / pausar") { togglePlay() }, lp(42, 36))
         transport.addView(action("▶|", "Próximo frame") { step(1) }, lp(42, 36))
@@ -119,6 +120,7 @@ class AnimationActivity : Activity() {
         transport.addView(action("R+", "Rodar mais") { adjustPose(dr = 10f) }, lp(38, 36))
         transport.addView(action("S−", "Diminuir escala") { adjustPose(ds = -.1f) }, lp(38, 36))
         transport.addView(action("S+", "Aumentar escala") { adjustPose(ds = .1f) }, lp(38, 36))
+        transport.addView(action("Pincel", "Alternar espessura do pincel") { stage.nextBrushSize(); refreshStatus() }, lp(58, 36))
         transport.addView(action("Cor", "Alternar cor do traço") { stage.nextColor() }, lp(42, 36))
         transport.addView(action("FPS $fps", "Alterar velocidade") {
             fps = if (fps == 12) 24 else if (fps == 24) 8 else 12
@@ -185,6 +187,12 @@ class AnimationActivity : Activity() {
         project.frames.add(insert, copy)
         project.currentFrame = insert
         stage.invalidate(); refreshTimeline(); refreshStatus()
+    }
+
+    private fun clearFrame() {
+        project.frames[project.currentFrame].strokes.clear()
+        stage.invalidate(); refreshStatus()
+        toast("Frame limpo")
     }
 
     private fun deleteFrame() {
@@ -449,9 +457,13 @@ private class AnimationStage(ctx: android.content.Context, private val doc: Anim
     private var draggingBone = -1
     private var draggingEnd = false
     private var selectedColor = Color.BLACK
+    private var brushWidth = 4f
+    private var lastTouchX = 0f
+    private var lastTouchY = 0f
     private val colors = intArrayOf(Color.BLACK, Color.rgb(145, 145, 145), Color.rgb(95, 100, 105), Color.rgb(165, 165, 165), Color.rgb(120, 120, 120), Color.rgb(205, 205, 205))
     private var colorIndex = 0
     fun nextColor() { colorIndex = (colorIndex + 1) % colors.size; selectedColor = colors[colorIndex]; invalidate() }
+    fun nextBrushSize() { brushWidth = when (brushWidth) { 4f -> 7f; 7f -> 12f; else -> 4f }; invalidate() }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -475,6 +487,10 @@ private class AnimationStage(ctx: android.content.Context, private val doc: Anim
         current?.strokes?.forEach { drawStroke(canvas,it,255) }
         canvas.restore()
         if (mode == AnimationMode.BONES) drawRig(canvas)
+        if (mode == AnimationMode.KEY) {
+            paint.style = Paint.Style.STROKE; paint.color = Color.rgb(105, 110, 114); paint.strokeWidth = dp(1).toFloat()
+            canvas.drawRect(board, paint)
+        }
         paint.style=Paint.Style.FILL; paint.color=Color.DKGRAY; paint.textSize=dp(12).toFloat()
         canvas.drawText("CANVAS  •  ${mode.label}",board.left+dp(10),board.top+dp(20),paint)
     }
@@ -509,12 +525,14 @@ private class AnimationStage(ctx: android.content.Context, private val doc: Anim
             MotionEvent.ACTION_DOWN -> {
                 if(!board.contains(e.x,e.y)) return false
                 if(mode==AnimationMode.DRAW) {
-                    active=AnimationStroke(selectedColor,4f); active!!.points.add(PointF(nx,ny))
+                    active=AnimationStroke(selectedColor,brushWidth); active!!.points.add(PointF(nx,ny))
                     doc.frames[doc.currentFrame].strokes.add(active!!)
                 } else if(mode==AnimationMode.ERASE) {
                     val strokes = doc.frames[doc.currentFrame].strokes
                     val hit = strokes.indexOfLast { stroke -> stroke.points.any { p -> hypot((p.x-nx).toDouble(), (p.y-ny).toDouble()) < .035 } }
                     if (hit >= 0) strokes.removeAt(hit)
+                } else if(mode==AnimationMode.KEY) {
+                    lastTouchX = e.x; lastTouchY = e.y
                 } else if(mode==AnimationMode.BONES) {
                     var best=Float.MAX_VALUE
                     doc.bones.forEachIndexed { i,b ->
@@ -532,6 +550,13 @@ private class AnimationStage(ctx: android.content.Context, private val doc: Anim
                     val strokes = doc.frames[doc.currentFrame].strokes
                     val hit = strokes.indexOfLast { stroke -> stroke.points.any { p -> hypot((p.x-nx).toDouble(), (p.y-ny).toDouble()) < .035 } }
                     if (hit >= 0) strokes.removeAt(hit)
+                }
+                if(mode==AnimationMode.KEY) {
+                    val p = doc.poseAt(doc.currentFrame)
+                    doc.keys.removeAll { it.frame == doc.currentFrame }
+                    doc.keys.add(AnimationKey(doc.currentFrame, p.x + (e.x-lastTouchX)/board.width(), p.y + (e.y-lastTouchY)/board.height(), p.rotation, p.scale))
+                    doc.keys.sortBy { it.frame }
+                    lastTouchX = e.x; lastTouchY = e.y
                 }
                 if(mode==AnimationMode.BONES && draggingBone>=0) {
                     val b=doc.bones[draggingBone]
