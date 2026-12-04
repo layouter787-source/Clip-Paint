@@ -25,6 +25,7 @@ object Native {
     @JvmStatic external fun resetRotation()
     @JvmStatic external fun docWidth(): Int
     @JvmStatic external fun docHeight(): Int
+    @JvmStatic external fun docContentRevision(): Long
     @JvmStatic external fun getZoom(): Float
 
     // ---- malha de deformacao (coordenadas no espaco do documento) ----
