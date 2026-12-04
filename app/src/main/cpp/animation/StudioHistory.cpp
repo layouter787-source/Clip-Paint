@@ -62,8 +62,18 @@ bool StudioHistory::loadProjectFile(const std::string& path, std::string& state)
     state.resize(static_cast<size_t>(length));
     const bool read = std::fread(state.data(), 1, state.size(), file) == state.size();
     std::fclose(file);
-    if (!read) state.clear();
-    return read;
+    if (!read) {
+        state.clear();
+        return false;
+    }
+
+    // This API reads text JSON only; mesh binary files are handled by MeshRig.
+    const size_t first = state.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos || (state[first] != '{' && state[first] != '[')) {
+        state.clear();
+        return false;
+    }
+    return true;
 }
 
 bool StudioHistory::deleteProjectFile(const std::string& path) {

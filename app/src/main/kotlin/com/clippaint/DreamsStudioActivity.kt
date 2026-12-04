@@ -487,7 +487,7 @@ class DreamsStudioActivity : Activity() {
             if (legacy != null) {
                 runCatching {
                     meshModel = MeshModel.fromLegacyJson(JSONObject(legacy))
-                    Native.meshSave(file.absolutePath)
+                    if (meshModel.rest.isNotEmpty()) Native.meshSave(file.absolutePath)
                 }.onFailure { toast("Não foi possível importar a malha antiga") }
             }
         }
