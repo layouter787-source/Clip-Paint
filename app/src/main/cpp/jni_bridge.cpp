@@ -134,13 +134,14 @@ JF(jlong, docContentRevision)(JNIEnv*, jclass) { LOCK(); return static_cast<jlon
 JF(jfloat, getZoom)(JNIEnv*, jclass) { LOCK(); return E.ed.view.scale; }
 
 // Layout: [acao, indice, nPonteiros, tempo] + por ponteiro [id, tipo, x, y, pressao, nHist] + nHist*[x, y, pressao, tempo]
-JF(void, touch)(JNIEnv* env, jclass, jdoubleArray data, jint usedLength) {
-    if (!data) return;
-    const jsize arrayLength = env->GetArrayLength(data);
-    const jsize n = std::clamp<jsize>(static_cast<jsize>(usedLength), 0, arrayLength);
+JF(void, touch)(JNIEnv* env, jclass, jobject data, jint usedLength) {
+    if (!data || usedLength < 4) return;
+    auto* d = static_cast<jdouble*>(env->GetDirectBufferAddress(data));
+    const jlong byteCapacity = env->GetDirectBufferCapacity(data);
+    if (!d || byteCapacity < 0) return;
+    const jlong capacity = byteCapacity / static_cast<jlong>(sizeof(jdouble));
+    const jsize n = static_cast<jsize>(std::clamp<jlong>(usedLength, 0, capacity));
     if (n < 4) return;
-    jdouble* d = env->GetDoubleArrayElements(data, nullptr);
-    if (!d) return;
 
     TouchEvent ev;
     ev.action = static_cast<int>(d[0]);
@@ -165,7 +166,6 @@ JF(void, touch)(JNIEnv* env, jclass, jdoubleArray data, jint usedLength) {
                                  static_cast<float>(d[pos + 2]), d[pos + 3]});
         ev.pointers.push_back(std::move(p));
     }
-    env->ReleaseDoubleArrayElements(data, d, JNI_ABORT);
     Engine::get().touch(ev);
 }
 
