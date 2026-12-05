@@ -143,6 +143,7 @@ public:
     bool setAnimationPlaying(bool playing);
     int animationTrackCount();
     std::string animationTrackName(int index);
+    std::vector<int32_t> animationFrameThumbnail(int layerIndex, int frame, int width, int height);
     void updateAnimation(double now);
 
     void toast(const std::string& s, double seconds = 2.0);
