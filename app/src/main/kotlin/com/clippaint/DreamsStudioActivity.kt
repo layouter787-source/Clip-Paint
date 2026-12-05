@@ -112,6 +112,9 @@ class DreamsStudioActivity : Activity() {
     private var miniFreeX = 0
     private var miniFreeY = 0
     private var miniFlipbookVisible = false
+    private var miniScrubLocked = false
+    private var miniLockedFrame = 0
+    private lateinit var miniLockButton: ImageButton
     private lateinit var sourceProject: Project
     private var nativeFrame = -1
     private val frameExposureFiles = java.util.TreeMap<Int, String>()
@@ -649,6 +652,7 @@ class DreamsStudioActivity : Activity() {
         miniFlipbookBody.isClickable = true
         miniFlipbookBody.setOnTouchListener(object : View.OnTouchListener {
             var downX = 0f
+            var downY = 0f
             var startFrame = 0
             var moved = false
             var downAt = 0L
@@ -658,18 +662,23 @@ class DreamsStudioActivity : Activity() {
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         downX = e.x
+                        downY = e.y
                         startFrame = doc.currentFrame
                         downAt = e.eventTime
                         moved = false
                         return true
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        val delta = downX - e.x
+                        val verticalScrub = miniFlipbookBody.orientation == LinearLayout.VERTICAL
+                        val delta = if (verticalScrub) downY - e.y else downX - e.x
                         if (kotlin.math.abs(delta) > dp(8)) moved = true
                         if (moved) {
                             val step = (delta / dp(28).toFloat()).roundToInt()
-                            doc.currentFrame = (startFrame + step).coerceIn(clip.start, clip.start + clip.duration - 1)
-                            refresh()
+                            val nextFrame = (startFrame + step).coerceIn(clip.start, clip.start + clip.duration - 1)
+                            if (nextFrame != doc.currentFrame) {
+                                doc.currentFrame = nextFrame
+                                refresh()
+                            }
                         }
                         return true
                     }
@@ -689,8 +698,14 @@ class DreamsStudioActivity : Activity() {
                                 true
                             }
                             menu.show()
+                        } else if (moved && miniScrubLocked) {
+                            doc.currentFrame = miniLockedFrame.coerceIn(clip.start, clip.start + clip.duration - 1)
+                            refresh()
                         } else if (!moved) {
-                            val selected = (e.x / max(1f, miniFlipbookBody.width.toFloat()) * 3f).toInt().coerceIn(0, 2)
+                            val verticalTap = miniFlipbookBody.orientation == LinearLayout.VERTICAL
+                            val fraction = if (verticalTap) e.y / max(1f, miniFlipbookBody.height.toFloat())
+                                else e.x / max(1f, miniFlipbookBody.width.toFloat())
+                            val selected = (fraction * 3f).toInt().coerceIn(0, 2)
                             doc.currentFrame = (startFrame + selected - 1).coerceIn(clip.start, clip.start + clip.duration - 1)
                             refresh()
                         }
@@ -703,6 +718,13 @@ class DreamsStudioActivity : Activity() {
         })
         miniFlipbookPanel.addView(miniFlipbookBody, LinearLayout.LayoutParams(-1, 0, 1f))
         val actions = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        miniLockButton = iconBtn(R.drawable.ic_unlock, "Bloquear frame de referência") {
+            miniScrubLocked = !miniScrubLocked
+            miniLockedFrame = doc.currentFrame
+            miniLockButton.setImageResource(if (miniScrubLocked) R.drawable.ic_lock else R.drawable.ic_unlock)
+            miniLockButton.contentDescription = if (miniScrubLocked) "Desbloquear frame de referência" else "Bloquear frame de referência"
+        }
+        actions.addView(miniLockButton, lp(30, 30))
         actions.addView(iconBtn(R.drawable.ic_back, "Desenho anterior") {
             val clip = doc.selectedClip
             if (clip != null && clip.kind == ClipKind.FLIPBOOK)
@@ -763,6 +785,7 @@ class DreamsStudioActivity : Activity() {
         miniFlipbookVisible = !miniFlipbookVisible
         miniFlipbookPanel.visibility = if (miniFlipbookVisible) View.VISIBLE else View.GONE
         if (miniFlipbookVisible) {
+            miniLockedFrame = doc.currentFrame
             updateMiniFlipbookLayout()
             refreshMiniFlipbook()
         }
