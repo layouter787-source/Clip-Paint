@@ -21,7 +21,8 @@ class FlipbookPanel(
     context: Context,
     private val onChanged: () -> Unit,
     private val onFinish: () -> Unit,
-    private val onMiniMode: (Boolean) -> Unit
+    private val onMiniMode: (Boolean) -> Unit,
+    private val onDrag: (Float, Float) -> Unit
 ) : LinearLayout(context) {
     private val header = LinearLayout(context)
     private val controls = LinearLayout(context)
@@ -126,13 +127,31 @@ class FlipbookPanel(
         header.gravity = Gravity.CENTER_VERTICAL
         val handle = label(context, "━━━", 13f, T.DIM, true).apply {
             gravity = Gravity.CENTER
-            contentDescription = "Pega do Flipbook"
-            setOnTouchListener { _, event ->
-                // The parent dock can be moved in mini mode by the Activity's window controls.
-                event.actionMasked == android.view.MotionEvent.ACTION_DOWN ||
-                    event.actionMasked == android.view.MotionEvent.ACTION_MOVE ||
-                    event.actionMasked == android.view.MotionEvent.ACTION_UP
-            }
+            contentDescription = "Arrastar mini Flipbook"
+            setOnTouchListener(object : View.OnTouchListener {
+                private var lastX = 0f
+                private var lastY = 0f
+                override fun onTouch(view: View, event: android.view.MotionEvent): Boolean {
+                    when (event.actionMasked) {
+                        android.view.MotionEvent.ACTION_DOWN -> {
+                            lastX = event.rawX
+                            lastY = event.rawY
+                            return true
+                        }
+                        android.view.MotionEvent.ACTION_MOVE -> {
+                            val dx = event.rawX - lastX
+                            val dy = event.rawY - lastY
+                            lastX = event.rawX
+                            lastY = event.rawY
+                            if (mini) onDrag(dx, dy)
+                            return true
+                        }
+                        android.view.MotionEvent.ACTION_UP,
+                        android.view.MotionEvent.ACTION_CANCEL -> return true
+                    }
+                    return false
+                }
+            })
         }
         header.addView(handle, lp(dp(42f), dp(30f)))
         header.addView(label(context, "Flipbook", 14f, T.TEXT, true).apply {
@@ -261,7 +280,8 @@ class FlipbookPanel(
                 setMargins(dp(2f), 0, dp(4f), 0)
             })
             val frames = TimelineFrameStrip(context, totalFrames, selected, fps, zoomDp,
-                onSelect = { Native.animationSeek(it); onChanged(); refresh(true) },
+                onSelect = { Native.animationSeek(it); onChanged(); refresh(false) },
+                scrubOnSwipe = true,
                 onFrameMenu = { frameMenu(row, it, index) })
             val scroller = strip(frames)
             row.addView(scroller, lp(0, dp(50f)).apply { weight = 1f })
