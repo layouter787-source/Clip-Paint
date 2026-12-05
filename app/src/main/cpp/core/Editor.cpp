@@ -794,6 +794,57 @@ std::string Editor::animationTrackName(int index) {
     return animation.tracks()[(size_t)index].name;
 }
 
+std::vector<int32_t> Editor::animationFrameThumbnail(int layerIndex, int frame, int width, int height) {
+    syncAnimationTracks();
+    storeAnimationFrame(displayedAnimationFrame_);
+    if (layerIndex < 0 || layerIndex >= (int)doc.state.layers.size() ||
+        frame < 0 || frame >= animation.frameCount() || width <= 0 || height <= 0 ||
+        width > 256 || height > 256) return {};
+
+    const Layer& sourceLayer = doc.state.layers[(size_t)layerIndex];
+    const auto binding = animationTracks_.find(sourceLayer.id);
+    if (binding == animationTracks_.end()) return {};
+
+    const AnimationTrack* track = nullptr;
+    for (const AnimationTrack& candidate : animation.tracks()) {
+        if (candidate.id == binding->second) {
+            track = &candidate;
+            break;
+        }
+    }
+    if (!track || frame >= (int)track->frames.size()) return {};
+
+    Layer previewLayer = sourceLayer;
+    const uint64_t celId = track->frames[(size_t)frame].celId;
+    const auto cel = animationCels_.find(celId);
+    if (cel == animationCels_.end() || cel->second.tiles.empty()) {
+        previewLayer.tiles.assign((size_t)doc.tilesX() * (size_t)doc.tilesY(), nullptr);
+    } else {
+        previewLayer.tiles = cel->second.tiles;
+    }
+
+    std::vector<int32_t> pixels((size_t)width * (size_t)height, 0);
+    for (int y = 0; y < height; ++y) {
+        const int sourceY = std::min(doc.height() - 1, (int)(((y + 0.5f) * doc.height()) / height));
+        for (int x = 0; x < width; ++x) {
+            const int sourceX = std::min(doc.width() - 1, (int)(((x + 0.5f) * doc.width()) / width));
+            uint8_t rgba[4] = {0, 0, 0, 0};
+            doc.getPixel(previewLayer, sourceX, sourceY, rgba);
+            const int alpha = rgba[3];
+            int red = rgba[0], green = rgba[1], blue = rgba[2];
+            if (alpha > 0 && alpha < 255) {
+                red = std::min(255, red * 255 / alpha);
+                green = std::min(255, green * 255 / alpha);
+                blue = std::min(255, blue * 255 / alpha);
+            }
+            pixels[(size_t)y * (size_t)width + (size_t)x] =
+                (int32_t)(((uint32_t)alpha << 24) | ((uint32_t)red << 16) |
+                          ((uint32_t)green << 8) | (uint32_t)blue);
+        }
+    }
+    return pixels;
+}
+
 void Editor::updateAnimation(double now) {
     syncAnimationTracks();
     if (!animation.playing()) {
