@@ -29,6 +29,10 @@ class AnimationPanel(
     private var lastState = IntArray(0)
     private var zoomDp = 38f
     private var syncingScroll = false
+    private var cachedTrackCount = -1
+    private var cachedFrameCount = -1
+    private var cachedActiveTrack = -1
+    private var cachedZoomDp = -1f
     private lateinit var rulerStrip: HorizontalScrollView
 
     private fun actionChip(text: String, description: String, action: () -> Unit): Chip {
@@ -209,16 +213,34 @@ class AnimationPanel(
     fun refresh(force: Boolean = false) {
         val state = Native.animationState()
         if (state.size < 8) return
-        if (!force && state.contentEquals(lastState)) return
-        lastState = state
         val fps = state[0].coerceAtLeast(1)
         val frame = state[1]
         val count = state[2].coerceAtLeast(1)
         val playing = state[3] == 1
+        val trackCount = Native.layerCount()
+        val active = Native.activeLayer()
         frameInfo.text = "FRAME ${frame + 1} / $count    •    ${fps} FPS" +
             if (playing) "    •    REPRODUZINDO" else ""
         (controls.getChildAt(1) as? TextView)?.text = if (playing) "Ⅱ" else "▶"
-        rebuildTracks(frame, count, fps)
+
+        val structureChanged = force || trackCount != cachedTrackCount ||
+            count != cachedFrameCount || active != cachedActiveTrack || zoomDp != cachedZoomDp
+        lastState = state
+        if (structureChanged) {
+            cachedTrackCount = trackCount
+            cachedFrameCount = count
+            cachedActiveTrack = active
+            cachedZoomDp = zoomDp
+            rebuildTracks(frame, count, fps)
+        } else {
+            // Playback changes only the selected frame; keep row views and scroll positions.
+            for (i in 0 until tracksHost.childCount) {
+                val row = tracksHost.getChildAt(i) as? LinearLayout ?: continue
+                val scroller = row.getChildAt(2) as? HorizontalScrollView ?: continue
+                (scroller.getChildAt(0) as? TimelineFrameStrip)?.setCurrentFrame(frame)
+            }
+            (rulerStrip.getChildAt(0) as? TimelineFrameStrip)?.setCurrentFrame(frame)
+        }
     }
 
     private fun rebuildTracks(currentFrame: Int, frameCount: Int, fps: Int) {
