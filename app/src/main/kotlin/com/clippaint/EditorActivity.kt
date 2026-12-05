@@ -128,7 +128,13 @@ class EditorActivity : Activity() {
         panelHost = FrameLayout(this)
         toolPanel = ToolPanel(this, { closePanels() }, { startEyedropper() })
         layersPanel = LayersPanel(this) { closePanels() }
-        animationPanel = AnimationPanel(this) { tick() }
+        animationPanel = AnimationPanel(this, { tick() }) { requestedHeight ->
+            val maxHeight = (resources.displayMetrics.heightPixels * 0.82f).toInt()
+            panelHost.layoutParams = panelHost.layoutParams.apply {
+                height = requestedHeight.coerceIn(dp(200f), maxHeight)
+            }
+            panelHost.requestLayout()
+        }
         panelHost.addView(toolPanel, FrameLayout.LayoutParams(MATCH, MATCH))
         panelHost.addView(layersPanel, FrameLayout.LayoutParams(MATCH, MATCH))
         panelHost.addView(animationPanel, FrameLayout.LayoutParams(MATCH, MATCH))
@@ -136,7 +142,7 @@ class EditorActivity : Activity() {
         layersPanel.visibility = View.GONE
         animationPanel.visibility = View.GONE
         panelHost.visibility = View.GONE
-        root.addView(panelHost, flp(MATCH, dp(480f), Gravity.BOTTOM))
+        root.addView(panelHost, flp(MATCH, dp(360f), Gravity.BOTTOM))
 
         // barra de ferramentas inferior: so icones
         swatch = View(this)
