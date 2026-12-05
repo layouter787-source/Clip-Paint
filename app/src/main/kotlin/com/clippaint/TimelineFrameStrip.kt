@@ -7,7 +7,6 @@ import android.graphics.RectF
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
-import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
@@ -87,10 +86,15 @@ class TimelineFrameStrip(
         }
     }
 
+    fun offsetForFrame(frame: Int): Int {
+        val safeCount = frames.coerceAtLeast(1)
+        return (width.toFloat() * frame.coerceIn(0, safeCount) / safeCount).toInt()
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         // The strip is a scrollable child; cap its width to avoid Android's oversized
         // View limit on projects containing thousands of frames.
-        val desired = ceil(frames.coerceAtLeast(1) * cellWidth).toInt()
+        val desired = (frames.coerceAtLeast(1) * cellWidth).toInt()
         val width = min(desired, (9000f * density).toInt())
         val height = (rowHeight).toInt()
         setMeasuredDimension(resolveSize(width, widthMeasureSpec), resolveSize(height, heightMeasureSpec))
