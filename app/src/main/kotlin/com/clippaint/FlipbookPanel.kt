@@ -1,10 +1,13 @@
 package com.clippaint
 
+import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.view.Gravity
+import android.text.InputType
 import android.view.View
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
@@ -72,8 +75,32 @@ class FlipbookPanel(
         target.setImageBitmap(Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888))
     }
 
+    private fun showExposureDialog(anchor: View, layer: Int, frame: Int) {
+        val input = EditText(context).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText("1")
+            setSelection(text.length)
+            setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
+        }
+        AlertDialog.Builder(context)
+            .setTitle("Duração do desenho")
+            .setMessage("Indica quantos frames este desenho deve permanecer visível.")
+            .setView(input)
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Aplicar") { _, _ ->
+                val duration = input.text.toString().toIntOrNull()?.coerceIn(1, 10000) ?: 1
+                Native.animationSetExposure(layer, frame, duration)
+                refresh(true)
+                onChanged()
+            }
+            .show()
+    }
+
     private fun frameMenu(anchor: View, frame: Int, layer: Int) {
         val menu = PopupMenu(context, anchor)
+        menu.menu.add("Duração do desenho…")
+        menu.menu.add("Dividir exposição aqui")
+        menu.menu.add("Preencher até ao próximo desenho")
         menu.menu.add("Duplicar frame")
         menu.menu.add("Inserir frame vazio depois")
         menu.menu.add("Eliminar frame")
@@ -81,6 +108,9 @@ class FlipbookPanel(
         menu.setOnMenuItemClickListener { item ->
             Native.animationSeek(frame)
             when (item.title.toString()) {
+                "Duração do desenho…" -> showExposureDialog(anchor, layer, frame)
+                "Dividir exposição aqui" -> Native.animationSplitExposure(layer, frame)
+                "Preencher até ao próximo desenho" -> Native.animationFillExposure(layer, frame)
                 "Duplicar frame" -> Native.animationInsertFrame(true)
                 "Inserir frame vazio depois" -> Native.animationInsertFrame(false)
                 "Eliminar frame" -> Native.animationRemoveFrame()
