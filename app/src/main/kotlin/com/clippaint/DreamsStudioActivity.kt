@@ -1756,7 +1756,7 @@ private class StudioTimeline(ctx: Context, private val doc: StudioDocument, priv
                     val midY = (e.getY(0) + e.getY(1)) * 0.5f
                     val panX = (midX - pinchLastMidX).roundToInt()
                     val panY = (midY - pinchLastMidY).roundToInt()
-                    parent?.scrollBy(-panX, 0)
+                    (parent as? HorizontalScrollView)?.scrollBy(-panX, 0)
                     (parent?.parent as? ScrollView)?.scrollBy(0, -panY)
                     pinchLastMidX = midX
                     pinchLastMidY = midY
