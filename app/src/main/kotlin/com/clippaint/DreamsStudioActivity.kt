@@ -1599,6 +1599,8 @@ private class StudioTimeline(ctx: Context, private val doc: StudioDocument, priv
     private var moved = false
     private var pinchStartSpan = 1f
     private var pinchStartScale = 1f
+    private var pinchLastMidX = 0f
+    private var pinchLastMidY = 0f
     private var lastTapTime = 0L
 
     fun resizeForContent() {
@@ -1710,6 +1712,8 @@ private class StudioTimeline(ctx: Context, private val doc: StudioDocument, priv
                     val dy = e.getY(0) - e.getY(1)
                     pinchStartSpan = max(1f, kotlin.math.sqrt(dx * dx + dy * dy))
                     pinchStartScale = frameScale
+                    pinchLastMidX = (e.getX(0) + e.getX(1)) * 0.5f
+                    pinchLastMidY = (e.getY(0) + e.getY(1)) * 0.5f
                     moved = true
                     parent?.requestDisallowInterceptTouchEvent(true)
                     return true
@@ -1720,6 +1724,14 @@ private class StudioTimeline(ctx: Context, private val doc: StudioDocument, priv
                     val dx = e.getX(0) - e.getX(1)
                     val dy = e.getY(0) - e.getY(1)
                     val span = max(1f, kotlin.math.sqrt(dx * dx + dy * dy))
+                    val midX = (e.getX(0) + e.getX(1)) * 0.5f
+                    val midY = (e.getY(0) + e.getY(1)) * 0.5f
+                    val panX = (midX - pinchLastMidX).roundToInt()
+                    val panY = (midY - pinchLastMidY).roundToInt()
+                    parent?.scrollBy(-panX, 0)
+                    (parent?.parent as? ScrollView)?.scrollBy(0, -panY)
+                    pinchLastMidX = midX
+                    pinchLastMidY = midY
                     val nextScale = (pinchStartScale * span / pinchStartSpan).coerceIn(0.55f, 2.4f)
                     if (kotlin.math.abs(nextScale - frameScale) > 0.015f) {
                         frameScale = nextScale
