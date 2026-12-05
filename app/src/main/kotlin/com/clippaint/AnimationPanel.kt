@@ -312,7 +312,11 @@ class AnimationPanel(
         if (count == 0) {
             tracksHost.addView(label(context, "Adicione uma faixa para começar a animação.", 12f, T.DIM))
         }
-        val target = (currentFrame * zoomDp * resources.displayMetrics.density).toInt()
-        timelineScrolls.toList().forEach { it.post { it.scrollTo(target, 0) } }
+        timelineScrolls.toList().forEach { scroll ->
+            scroll.post {
+                val strip = scroll.getChildAt(0) as? TimelineFrameStrip
+                scroll.scrollTo(strip?.offsetForFrame(currentFrame) ?: 0, 0)
+            }
+        }
     }
 }
