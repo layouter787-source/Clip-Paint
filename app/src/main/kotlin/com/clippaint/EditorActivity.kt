@@ -41,6 +41,7 @@ class EditorActivity : Activity() {
     private lateinit var toolPanel: ToolPanel
     private lateinit var layersPanel: LayersPanel
     private lateinit var animationPanel: AnimationPanel
+    private lateinit var flipbookPanel: FlipbookPanel
     private lateinit var toastView: TextView
     private lateinit var undoBtn: IconButton
     private lateinit var redoBtn: IconButton
@@ -53,7 +54,9 @@ class EditorActivity : Activity() {
     private var lastState = IntArray(0)
     private var ticks = 0
     private var fitted = false
-    private var panelKind = 0  // 0 nenhum, 1 ferramenta, 2 camadas, 3 animacao
+    private var timelineHeightPx = 0
+    private var flipbookMini = false
+    private var panelKind = 0  // 0 nenhum, 1 ferramenta, 2 camadas, 3 timeline, 4 flipbook
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -96,7 +99,7 @@ class EditorActivity : Activity() {
         root = FrameLayout(this)
         root.setBackgroundColor(Color.parseColor("#2B2D33"))
         canvas = CanvasView(this)
-        canvas.onTouchStart = { closePanels() }
+        canvas.onTouchStart = { if (panelKind == 1 || panelKind == 2) closePanels() }
         root.addView(canvas, FrameLayout.LayoutParams(MATCH, MATCH))
 
         // barra superior
@@ -128,19 +131,37 @@ class EditorActivity : Activity() {
         panelHost = FrameLayout(this)
         toolPanel = ToolPanel(this, { closePanels() }, { startEyedropper() })
         layersPanel = LayersPanel(this) { closePanels() }
-        animationPanel = AnimationPanel(this, { tick() }) { requestedHeight ->
-            val maxHeight = (resources.displayMetrics.heightPixels * 0.82f).toInt()
-            panelHost.layoutParams = panelHost.layoutParams.apply {
-                height = requestedHeight.coerceIn(dp(200f), maxHeight)
+        animationPanel = AnimationPanel(this, { tick() }, { requestedHeight ->
+            timelineHeightPx = requestedHeight
+            applyLayout()
+        }) {
+            toggleFlipbook()
+        }
+        flipbookPanel = FlipbookPanel(this, { tick() }, {
+            showTimeline()
+        }, { mini ->
+            flipbookMini = mini
+            panelHost.translationX = 0f
+            panelHost.translationY = 0f
+            applyLayout()
+        }) { dx, dy ->
+            if (flipbookMini && panelHost.visibility == View.VISIBLE && root.width > 0 && root.height > 0) {
+                val minX = -panelHost.left.toFloat()
+                val maxX = (root.width - panelHost.right).toFloat()
+                val minY = -panelHost.top.toFloat()
+                val maxY = (root.height - panelHost.bottom).toFloat()
+                panelHost.translationX = (panelHost.translationX + dx).coerceIn(minX, maxX)
+                panelHost.translationY = (panelHost.translationY + dy).coerceIn(minY, maxY)
             }
-            panelHost.requestLayout()
         }
         panelHost.addView(toolPanel, FrameLayout.LayoutParams(MATCH, MATCH))
         panelHost.addView(layersPanel, FrameLayout.LayoutParams(MATCH, MATCH))
         panelHost.addView(animationPanel, FrameLayout.LayoutParams(MATCH, MATCH))
+        panelHost.addView(flipbookPanel, FrameLayout.LayoutParams(MATCH, MATCH))
         toolPanel.visibility = View.GONE
         layersPanel.visibility = View.GONE
         animationPanel.visibility = View.GONE
+        flipbookPanel.visibility = View.GONE
         panelHost.visibility = View.GONE
         root.addView(panelHost, flp(MATCH, dp(360f), Gravity.BOTTOM))
 
@@ -218,27 +239,55 @@ class EditorActivity : Activity() {
         val barTop = t + dp(10f) + dp(58f) + dp(4f)
         margins(selBar, edge + l, barTop, edge + r, 0)
         margins(trBar, edge + l, barTop, edge + r, 0)
-        margins(bottomRow, 0, 0, 0, b + dp(12f))
-        margins(toastView, 0, 0, 0, b + dp(12f) + dp(68f) + dp(14f))
 
-        val portrait = w < h
+        val animationWorkspace = panelKind == 3 || panelKind == 4
+        val normalBottom = b + dp(12f)
         val panelLp = panelHost.layoutParams as FrameLayout.LayoutParams
-        val bottomSpace = b + dp(12f) + dp(68f) + dp(10f)
-        val ph = Math.min(dp(560f), (h * 0.62f).toInt())
-        val pw = if (portrait) w - 2 * edge - l - r else Math.min(dp(430f), (w * 0.46f).toInt())
-        val gravity = if (portrait) Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL else Gravity.BOTTOM or Gravity.END
-        if (panelLp.height != ph || panelLp.width != pw || panelLp.bottomMargin != bottomSpace || panelLp.gravity != gravity ||
-            panelLp.rightMargin != (if (portrait) 0 else r + edge)
-        ) {
-            panelLp.height = ph
-            panelLp.width = pw
-            panelLp.gravity = gravity
-            panelLp.setMargins(0, 0, if (portrait) 0 else r + edge, bottomSpace)
+        val maxPanelHeight = (h * 0.72f).toInt().coerceAtLeast(dp(190f))
+        val panelHeight = when {
+            panelKind == 3 -> {
+                if (timelineHeightPx <= 0) timelineHeightPx = (h * 0.46f).toInt()
+                timelineHeightPx = timelineHeightPx.coerceIn(dp(190f), maxPanelHeight)
+                timelineHeightPx
+            }
+            panelKind == 4 && flipbookMini -> dp(156f)
+            panelKind == 4 -> (h * 0.34f).toInt().coerceIn(dp(190f), maxPanelHeight)
+            else -> minOf(dp(560f), (h * 0.62f).toInt())
+        }
+        val panelWidth = when {
+            animationWorkspace && panelKind == 4 && flipbookMini -> minOf(dp(390f), (w * 0.78f).toInt())
+            animationWorkspace -> (w - 2 * edge - l - r).coerceAtLeast(dp(220f))
+            w < h -> w - 2 * edge - l - r
+            else -> minOf(dp(430f), (w * 0.46f).toInt())
+        }
+        val panelGravity = when {
+            animationWorkspace && panelKind == 4 && flipbookMini -> Gravity.BOTTOM or Gravity.END
+            animationWorkspace -> Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            w < h -> Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            else -> Gravity.BOTTOM or Gravity.END
+        }
+        val panelRight = if (animationWorkspace && panelKind == 4 && flipbookMini) r + edge
+            else if (animationWorkspace || w < h) 0 else r + edge
+        val panelBottom = if (animationWorkspace) normalBottom else normalBottom + dp(68f) + dp(10f)
+        if (panelLp.height != panelHeight || panelLp.width != panelWidth ||
+            panelLp.bottomMargin != panelBottom || panelLp.gravity != panelGravity ||
+            panelLp.rightMargin != panelRight) {
+            panelLp.height = panelHeight
+            panelLp.width = panelWidth
+            panelLp.gravity = panelGravity
+            panelLp.setMargins(0, 0, panelRight, panelBottom)
             panelHost.layoutParams = panelLp
         }
-        // margens do canvas (para "ajustar a tela")
+
+        val controlsBottom = if (animationWorkspace) normalBottom + panelHeight + dp(8f) else normalBottom
+        margins(bottomRow, 0, 0, 0, controlsBottom)
+        margins(toastView, 0, 0, 0, controlsBottom + dp(68f) + dp(14f))
+
+        // Keep the native canvas above the Timeline/Flipbook dock instead of letting
+        // drawing gestures pass under the panel.
         val top = (t + dp(10f) + dp(58f)).toFloat()
-        val bottom = (b + dp(12f) + dp(68f) + dp(10f)).toFloat()
+        val bottom = (if (animationWorkspace) panelHeight + dp(68f) + dp(20f) else dp(68f) + dp(20f)).toFloat() +
+            b.toFloat()
         Native.setMargins(top, bottom)
         if (!fitted) {
             fitted = true
@@ -296,6 +345,19 @@ class EditorActivity : Activity() {
         toolPanel.visibility = View.GONE
         layersPanel.visibility = View.GONE
         animationPanel.visibility = View.GONE
+        flipbookPanel.visibility = View.GONE
+        applyLayout()
+    }
+
+    private fun showTimeline() {
+        panelKind = 3
+        toolPanel.visibility = View.GONE
+        layersPanel.visibility = View.GONE
+        flipbookPanel.visibility = View.GONE
+        animationPanel.visibility = View.VISIBLE
+        panelHost.visibility = View.VISIBLE
+        applyLayout()
+        animationPanel.refresh(true)
     }
 
     private fun toggleAnimation() {
@@ -303,12 +365,23 @@ class EditorActivity : Activity() {
             closePanels()
             return
         }
-        panelKind = 3
+        showTimeline()
+    }
+
+    private fun toggleFlipbook() {
+        if (panelKind == 4) {
+            showTimeline()
+            return
+        }
+        Native.animationSetPlaying(false)
+        panelKind = 4
         toolPanel.visibility = View.GONE
         layersPanel.visibility = View.GONE
-        animationPanel.visibility = View.VISIBLE
+        animationPanel.visibility = View.GONE
+        flipbookPanel.visibility = View.VISIBLE
         panelHost.visibility = View.VISIBLE
-        animationPanel.refresh(true)
+        applyLayout()
+        flipbookPanel.refresh(true)
     }
 
     private fun startEyedropper() {
@@ -412,6 +485,7 @@ class EditorActivity : Activity() {
         if (panelKind == 2 && ticks % 10 == 0) layersPanel.refresh()
         if (panelKind == 1) toolPanel.tick()
         if (panelKind == 3) animationPanel.refresh()
+        if (panelKind == 4) flipbookPanel.refresh()
     }
 
     // ------------------------------------------------------------------ ciclo de vida

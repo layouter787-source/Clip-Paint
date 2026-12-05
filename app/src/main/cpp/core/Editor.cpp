@@ -576,6 +576,8 @@ void Editor::resetAnimation() {
 void Editor::syncAnimationTracks() {
     if (!animationReady_) {
         animation.reset();
+        // A new Flipbook starts with one second of frames at the project FPS.
+        animation.setFrameCount(animation.fps());
         animationReady_ = true;
         displayedAnimationFrame_ = animation.currentFrame();
     }
@@ -688,11 +690,30 @@ void Editor::applyAnimationFrame(int frame) {
             layer.tiles.assign(tileCount, nullptr);
             continue;
         }
-        const uint64_t celId = found->frames[(size_t)frame].celId;
-        const auto cel = animationCels_.find(celId);
-        if (cel == animationCels_.end() || cel->second.tiles.empty()) layer.tiles.assign(tileCount, nullptr);
-        else layer.tiles = cel->second.tiles;
-        if (layer.tiles.size() != tileCount) layer.tiles.resize(tileCount);
+
+        // Resolve held drawings: an exposed cel remains visible until its duration
+        // expires or another populated cel starts on this track.
+        int sourceFrame = -1;
+        for (int candidate = frame; candidate >= 0; --candidate) {
+            if (candidate >= (int)found->frames.size()) continue;
+            const AnimationFrame& candidateFrame = found->frames[(size_t)candidate];
+            if (!candidateFrame.enabled) continue;
+            const auto cel = animationCels_.find(candidateFrame.celId);
+            if (cel == animationCels_.end() || cel->second.tiles.empty()) continue;
+            if (frame - candidate < std::max(1, candidateFrame.exposure))
+                sourceFrame = candidate;
+            break;
+        }
+
+        if (sourceFrame < 0) {
+            layer.tiles.assign(tileCount, nullptr);
+        } else {
+            const uint64_t celId = found->frames[(size_t)sourceFrame].celId;
+            const auto cel = animationCels_.find(celId);
+            if (cel == animationCels_.end() || cel->second.tiles.empty()) layer.tiles.assign(tileCount, nullptr);
+            else layer.tiles = cel->second.tiles;
+            if (layer.tiles.size() != tileCount) layer.tiles.resize(tileCount);
+        }
     }
     displayedAnimationFrame_ = frame;
     doc.touch();
@@ -792,6 +813,161 @@ std::string Editor::animationTrackName(int index) {
     syncAnimationTracks();
     if (index < 0 || index >= (int)animation.tracks().size()) return "";
     return animation.tracks()[(size_t)index].name;
+}
+
+std::vector<int32_t> Editor::animationFrameThumbnail(int layerIndex, int frame, int width, int height) {
+    syncAnimationTracks();
+    storeAnimationFrame(displayedAnimationFrame_);
+    if (layerIndex < 0 || layerIndex >= (int)doc.state.layers.size() ||
+        frame < 0 || frame >= animation.frameCount() || width <= 0 || height <= 0 ||
+        width > 256 || height > 256) return {};
+
+    const Layer& sourceLayer = doc.state.layers[(size_t)layerIndex];
+    const auto binding = animationTracks_.find(sourceLayer.id);
+    if (binding == animationTracks_.end()) return {};
+
+    const AnimationTrack* track = nullptr;
+    for (const AnimationTrack& candidate : animation.tracks()) {
+        if (candidate.id == binding->second) {
+            track = &candidate;
+            break;
+        }
+    }
+    if (!track || frame >= (int)track->frames.size()) return {};
+
+    Layer previewLayer = sourceLayer;
+    int sourceFrame = -1;
+    for (int candidate = frame; candidate >= 0; --candidate) {
+        const AnimationFrame& item = track->frames[(size_t)candidate];
+        if (!item.enabled) continue;
+        const auto candidateCel = animationCels_.find(item.celId);
+        if (candidateCel == animationCels_.end() || candidateCel->second.tiles.empty()) continue;
+        if (frame - candidate < std::max(1, item.exposure)) sourceFrame = candidate;
+        break;
+    }
+    if (sourceFrame < 0) {
+        previewLayer.tiles.assign((size_t)doc.tilesX() * (size_t)doc.tilesY(), nullptr);
+    } else {
+        const uint64_t celId = track->frames[(size_t)sourceFrame].celId;
+        const auto cel = animationCels_.find(celId);
+        if (cel == animationCels_.end() || cel->second.tiles.empty())
+            previewLayer.tiles.assign((size_t)doc.tilesX() * (size_t)doc.tilesY(), nullptr);
+        else
+            previewLayer.tiles = cel->second.tiles;
+    }
+
+    std::vector<int32_t> pixels((size_t)width * (size_t)height, 0);
+    for (int y = 0; y < height; ++y) {
+        const int sourceY = std::min(doc.height() - 1, (int)(((y + 0.5f) * doc.height()) / height));
+        for (int x = 0; x < width; ++x) {
+            const int sourceX = std::min(doc.width() - 1, (int)(((x + 0.5f) * doc.width()) / width));
+            uint8_t rgba[4] = {0, 0, 0, 0};
+            doc.getPixel(previewLayer, sourceX, sourceY, rgba);
+            const int alpha = rgba[3];
+            int red = rgba[0], green = rgba[1], blue = rgba[2];
+            if (alpha > 0 && alpha < 255) {
+                red = std::min(255, red * 255 / alpha);
+                green = std::min(255, green * 255 / alpha);
+                blue = std::min(255, blue * 255 / alpha);
+            }
+            pixels[(size_t)y * (size_t)width + (size_t)x] =
+                (int32_t)(((uint32_t)alpha << 24) | ((uint32_t)red << 16) |
+                          ((uint32_t)green << 8) | (uint32_t)blue);
+        }
+    }
+    return pixels;
+}
+
+
+bool Editor::setAnimationExposure(int layerIndex, int frame, int exposure) {
+    syncAnimationTracks();
+    storeAnimationFrame(displayedAnimationFrame_);
+    if (layerIndex < 0 || layerIndex >= (int)doc.state.layers.size() ||
+        frame < 0 || frame >= animation.frameCount() || exposure < 1) return false;
+    const auto binding = animationTracks_.find(doc.state.layers[(size_t)layerIndex].id);
+    if (binding == animationTracks_.end()) return false;
+    const uint64_t trackId = binding->second;
+    const bool ok = animation.setExposure(trackId, frame, exposure);
+    if (ok && frame <= animation.currentFrame() &&
+        animation.currentFrame() < frame + exposure)
+        applyAnimationFrame(animation.currentFrame());
+    return ok;
+}
+
+bool Editor::splitAnimationExposure(int layerIndex, int frame) {
+    syncAnimationTracks();
+    storeAnimationFrame(displayedAnimationFrame_);
+    if (layerIndex < 0 || layerIndex >= (int)doc.state.layers.size() ||
+        frame <= 0 || frame >= animation.frameCount()) return false;
+    const auto binding = animationTracks_.find(doc.state.layers[(size_t)layerIndex].id);
+    if (binding == animationTracks_.end()) return false;
+    AnimationTrack* track = nullptr;
+    for (auto& candidate : animation.tracks())
+        if (candidate.id == binding->second) { track = &candidate; break; }
+    if (!track || frame >= (int)track->frames.size()) return false;
+
+    int sourceFrame = -1;
+    for (int candidate = frame - 1; candidate >= 0; --candidate) {
+        const AnimationFrame& item = track->frames[(size_t)candidate];
+        if (!item.enabled) continue;
+        const auto cel = animationCels_.find(item.celId);
+        if (cel == animationCels_.end() || cel->second.tiles.empty()) continue;
+        if (frame - candidate < std::max(1, item.exposure)) sourceFrame = candidate;
+        break;
+    }
+    if (sourceFrame < 0) return false;
+
+    const uint64_t sourceCelId = track->frames[(size_t)sourceFrame].celId;
+    const uint64_t destinationCelId = track->frames[(size_t)frame].celId;
+    const auto source = animationCels_.find(sourceCelId);
+    if (source == animationCels_.end() || source->second.tiles.empty()) return false;
+    AnimationCel splitCel = source->second;
+    animationCels_[destinationCelId] = std::move(splitCel);
+
+    const int oldDuration = std::max(1, track->frames[(size_t)sourceFrame].exposure);
+    const int firstDuration = frame - sourceFrame;
+    const int remainingDuration = std::max(1, oldDuration - firstDuration);
+    if (!animation.setExposure(binding->second, sourceFrame, firstDuration)) return false;
+    if (!animation.setExposure(binding->second, frame, remainingDuration)) return false;
+    if (frame == animation.currentFrame()) applyAnimationFrame(frame);
+    return true;
+}
+
+bool Editor::fillAnimationExposure(int layerIndex, int frame) {
+    syncAnimationTracks();
+    storeAnimationFrame(displayedAnimationFrame_);
+    if (layerIndex < 0 || layerIndex >= (int)doc.state.layers.size() ||
+        frame < 0 || frame >= animation.frameCount()) return false;
+    const auto binding = animationTracks_.find(doc.state.layers[(size_t)layerIndex].id);
+    if (binding == animationTracks_.end()) return false;
+    AnimationTrack* track = nullptr;
+    for (auto& candidate : animation.tracks())
+        if (candidate.id == binding->second) { track = &candidate; break; }
+    if (!track || frame >= (int)track->frames.size()) return false;
+
+    int sourceFrame = -1;
+    for (int candidate = frame; candidate >= 0; --candidate) {
+        const AnimationFrame& item = track->frames[(size_t)candidate];
+        if (!item.enabled) continue;
+        const auto cel = animationCels_.find(item.celId);
+        if (cel == animationCels_.end() || cel->second.tiles.empty()) continue;
+        sourceFrame = candidate;
+        break;
+    }
+    if (sourceFrame < 0) return false;
+
+    int endFrame = animation.frameCount();
+    for (int candidate = sourceFrame + 1; candidate < (int)track->frames.size(); ++candidate) {
+        const AnimationFrame& item = track->frames[(size_t)candidate];
+        if (!item.enabled) continue;
+        const auto cel = animationCels_.find(item.celId);
+        if (cel != animationCels_.end() && !cel->second.tiles.empty()) {
+            endFrame = candidate;
+            break;
+        }
+    }
+    const int duration = std::max(1, endFrame - sourceFrame);
+    return animation.setExposure(binding->second, sourceFrame, duration);
 }
 
 void Editor::updateAnimation(double now) {
