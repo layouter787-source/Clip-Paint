@@ -576,6 +576,8 @@ void Editor::resetAnimation() {
 void Editor::syncAnimationTracks() {
     if (!animationReady_) {
         animation.reset();
+        // A new Flipbook starts with one second of frames at the project FPS.
+        animation.setFrameCount(animation.fps());
         animationReady_ = true;
         displayedAnimationFrame_ = animation.currentFrame();
     }
