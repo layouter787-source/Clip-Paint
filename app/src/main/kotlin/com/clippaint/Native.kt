@@ -108,4 +108,5 @@ object Native {
     @JvmStatic external fun animationSetPlaying(playing: Boolean): Boolean
     @JvmStatic external fun animationTrackCount(): Int
     @JvmStatic external fun animationTrackName(index: Int): String
+    @JvmStatic external fun animationFrameThumbnail(layerIndex: Int, frame: Int, width: Int, height: Int): IntArray?
 }
