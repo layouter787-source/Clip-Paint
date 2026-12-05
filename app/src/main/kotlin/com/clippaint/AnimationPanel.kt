@@ -1,11 +1,13 @@
 package com.clippaint
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.ScrollView
@@ -63,6 +65,16 @@ class AnimationPanel(
             }
             timelineScrolls.add(this)
         }
+    }
+
+    private fun updatePreview(layerIndex: Int, frame: Int, target: ImageView) {
+        val size = 40
+        val pixels = Native.animationFrameThumbnail(layerIndex, frame, size, size)
+        if (pixels == null || pixels.size != size * size) {
+            target.setImageDrawable(null)
+            return
+        }
+        target.setImageBitmap(Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888))
     }
 
     private fun showFrameMenu(anchor: View, frame: Int) {
@@ -189,7 +201,7 @@ class AnimationPanel(
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             val heading = label(context, "FAIXA", 10f, T.DIM, true)
-            addView(heading, lp(dp(102f), dp(36f)))
+            addView(heading, lp(dp(144f), dp(36f)))
             rulerStrip = horizontalStrip(
                 TimelineFrameStrip(context, 1, -1, 24, zoomDp, ruler = true,
                     onSelect = { Native.animationSeek(it); refresh(true); onChanged() },
@@ -236,7 +248,9 @@ class AnimationPanel(
             // Playback changes only the selected frame; keep row views and scroll positions.
             for (i in 0 until tracksHost.childCount) {
                 val row = tracksHost.getChildAt(i) as? LinearLayout ?: continue
-                val scroller = row.getChildAt(2) as? HorizontalScrollView ?: continue
+                val preview = row.getChildAt(2) as? ImageView
+                if (preview != null) updatePreview(i, frame, preview)
+                val scroller = row.getChildAt(3) as? HorizontalScrollView ?: continue
                 (scroller.getChildAt(0) as? TimelineFrameStrip)?.setCurrentFrame(frame)
             }
             (rulerStrip.getChildAt(0) as? TimelineFrameStrip)?.setCurrentFrame(frame)
@@ -279,6 +293,13 @@ class AnimationPanel(
             name.setOnClickListener { Native.layerOp(7, index, 0f); refresh(true); onChanged() }
             name.setOnLongClickListener { showTrackMenu(name, index); true }
             row.addView(name, lp(dp(72f), dp(38f)))
+            val preview = ImageView(context).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                background = roundBg(0xFF282B32.toInt(), dp(4f).toFloat())
+                contentDescription = "Pré-visualização do frame atual"
+            }
+            updatePreview(index, currentFrame, preview)
+            row.addView(preview, lp(dp(38f), dp(34f)))
 
             val strip = horizontalStrip(
                 TimelineFrameStrip(context, frameCount, currentFrame, fps, zoomDp,
