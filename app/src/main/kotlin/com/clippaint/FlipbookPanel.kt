@@ -30,6 +30,7 @@ class FlipbookPanel(
     private var currentTrack = -1
     private var currentFrames = -1
     private var currentCount = -1
+    private var lastTrackCount = -1
     private var syncing = false
     private var zoomDp = 31f
 
@@ -176,12 +177,14 @@ class FlipbookPanel(
         if (state.size < 8) return
         val active = Native.activeLayer()
         val frames = state[2]
-        val changed = force || !state.contentEquals(lastState) ||
-            active != currentTrack || frames != currentCount
+        val trackCount = Native.layerCount()
+        val changed = force || active != currentTrack || frames != currentCount ||
+            trackCount != lastTrackCount
         lastState = state
         currentTrack = active
         currentFrames = state[1]
         currentCount = frames
+        lastTrackCount = trackCount
         (controls.getChildAt(1) as? TextView)?.text = if (state[3] == 1) "Ⅱ" else "▶"
         if (changed) rebuildTracks()
         else {
