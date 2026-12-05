@@ -1,10 +1,13 @@
 package com.clippaint
 
+import android.app.AlertDialog
 import android.content.Context
+import android.text.InputType
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.view.Gravity
 import android.view.View
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
@@ -77,16 +80,52 @@ class AnimationPanel(
         target.setImageBitmap(Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888))
     }
 
-    private fun showFrameMenu(anchor: View, frame: Int) {
+    private fun showExposureDialog(anchor: View, trackIndex: Int, frame: Int) {
+        val input = EditText(context).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText("1")
+            setSelection(text.length)
+            setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
+        }
+        AlertDialog.Builder(context)
+            .setTitle("Duração do desenho")
+            .setMessage("Indica quantos frames este desenho deve permanecer visível.")
+            .setView(input)
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Aplicar") { _, _ ->
+                val duration = input.text.toString().toIntOrNull()?.coerceIn(1, 10000) ?: 1
+                Native.animationSetExposure(trackIndex, frame, duration)
+                refresh(true)
+                onChanged()
+            }
+            .show()
+    }
+
+    private fun showFrameMenu(anchor: View, frame: Int, trackIndex: Int = Native.activeLayer()) {
         val menu = PopupMenu(context, anchor)
         menu.menu.add("Ir para frame ${frame + 1}")
+        menu.menu.add("Duração do desenho…")
+        menu.menu.add("Dividir exposição aqui")
+        menu.menu.add("Preencher até ao próximo desenho")
         menu.menu.add("Inserir frame vazio depois")
         menu.menu.add("Duplicar frame")
         menu.menu.add("Apagar frame")
-        menu.menu.add("Limpar desenho da faixa ativa")
+        menu.menu.add("Limpar desenho desta faixa")
         menu.setOnMenuItemClickListener { item ->
             when (item.title.toString()) {
                 "Ir para frame ${frame + 1}" -> Native.animationSeek(frame)
+                "Duração do desenho…" -> {
+                    Native.animationSeek(frame)
+                    showExposureDialog(anchor, trackIndex, frame)
+                }
+                "Dividir exposição aqui" -> {
+                    Native.animationSeek(frame)
+                    Native.animationSplitExposure(trackIndex, frame)
+                }
+                "Preencher até ao próximo desenho" -> {
+                    Native.animationSeek(frame)
+                    Native.animationFillExposure(trackIndex, frame)
+                }
                 "Inserir frame vazio depois" -> {
                     Native.animationSeek(frame)
                     Native.animationInsertFrame(false)
@@ -99,9 +138,10 @@ class AnimationPanel(
                     Native.animationSeek(frame)
                     Native.animationRemoveFrame()
                 }
-                "Limpar desenho da faixa ativa" -> {
+                "Limpar desenho desta faixa" -> {
                     Native.animationSeek(frame)
-                    Native.layerOp(6, Native.activeLayer(), 0f)
+                    Native.layerOp(7, trackIndex, 0f)
+                    Native.layerOp(6, trackIndex, 0f)
                 }
             }
             refresh(true)
@@ -304,7 +344,7 @@ class AnimationPanel(
             val strip = horizontalStrip(
                 TimelineFrameStrip(context, frameCount, currentFrame, fps, zoomDp,
                     onSelect = { Native.animationSeek(it); refresh(true); onChanged() },
-                    onFrameMenu = { showFrameMenu(row, it) })
+                    onFrameMenu = { showFrameMenu(row, it, index) })
             )
             row.addView(strip, lp(0, dp(40f)).apply { weight = 1f })
             tracksHost.addView(row, lp(MATCH, dp(42f)))
