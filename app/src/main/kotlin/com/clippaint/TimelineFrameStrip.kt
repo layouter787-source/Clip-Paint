@@ -18,7 +18,7 @@ import kotlin.math.min
 class TimelineFrameStrip(
     context: Context,
     private val frames: Int,
-    private val selectedFrame: Int,
+    private var selectedFrame: Int,
     private val fps: Int,
     zoomDp: Float,
     private val ruler: Boolean = false,
@@ -64,13 +64,20 @@ class TimelineFrameStrip(
         contentDescription = if (ruler) "Régua da timeline" else "Frames da animação"
     }
 
-    private fun frameAt(x: Float): Int = (x / cellWidth).toInt()
+    private fun frameAt(x: Float): Int = if (width <= 0) 0 else (x / (width.toFloat() / frames.coerceAtLeast(1))).toInt()
+
+    fun setCurrentFrame(frame: Int) {
+        if (selectedFrame != frame) {
+            selectedFrame = frame
+            invalidate()
+        }
+    }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         // The strip is a scrollable child; cap its width to avoid Android's oversized
         // View limit on projects containing thousands of frames.
         val desired = ceil(frames.coerceAtLeast(1) * cellWidth).toInt()
-        val width = min(desired, (30000f * density).toInt())
+        val width = min(desired, (9000f * density).toInt())
         val height = (rowHeight).toInt()
         setMeasuredDimension(resolveSize(width, widthMeasureSpec), resolveSize(height, heightMeasureSpec))
     }
