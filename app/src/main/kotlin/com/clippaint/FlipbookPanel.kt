@@ -1,11 +1,13 @@
 package com.clippaint
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.ScrollView
@@ -57,6 +59,16 @@ class FlipbookPanel(
         addView(content, FrameLayout.LayoutParams(WRAP, WRAP))
         setOnScrollChangeListener { view, x, _, _, _ -> syncStrip(view as HorizontalScrollView, x) }
         trackScrolls.add(this)
+    }
+
+    private fun updatePreview(layerIndex: Int, frame: Int, target: ImageView) {
+        val size = 48
+        val pixels = Native.animationFrameThumbnail(layerIndex, frame, size, size)
+        if (pixels == null || pixels.size != size * size) {
+            target.setImageDrawable(null)
+            return
+        }
+        target.setImageBitmap(Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888))
     }
 
     private fun frameMenu(anchor: View, frame: Int, layer: Int) {
@@ -189,9 +201,13 @@ class FlipbookPanel(
         if (changed) rebuildTracks()
         else {
             // Frame selection changes are cheap: update the selected cell in place.
+            val firstTrack = if (mini) currentTrack.coerceAtLeast(0) else 0
             for (i in 0 until tracksHost.childCount) {
                 val row = tracksHost.getChildAt(i) as? LinearLayout ?: continue
-                val scroller = row.getChildAt(2) as? HorizontalScrollView ?: continue
+                val layerIndex = firstTrack + i
+                val preview = row.getChildAt(2) as? ImageView
+                if (preview != null) updatePreview(layerIndex, currentFrames, preview)
+                val scroller = row.getChildAt(3) as? HorizontalScrollView ?: continue
                 (scroller.getChildAt(0) as? TimelineFrameStrip)?.setCurrentFrame(currentFrames)
             }
         }
@@ -234,6 +250,16 @@ class FlipbookPanel(
                 setOnLongClickListener { trackMenu(this, index); true }
             }
             row.addView(name, lp(dp(78f), dp(48f)))
+            val preview = ImageView(context).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                background = roundBg(0xFF282B32.toInt(), dp(5f).toFloat())
+                setPadding(dp(2f), dp(2f), dp(2f), dp(2f))
+                contentDescription = "Pré-visualização do frame atual da faixa ${Native.layerName(index)}"
+            }
+            updatePreview(index, selected, preview)
+            row.addView(preview, lp(dp(48f), dp(48f)).apply {
+                setMargins(dp(2f), 0, dp(4f), 0)
+            })
             val frames = TimelineFrameStrip(context, totalFrames, selected, fps, zoomDp,
                 onSelect = { Native.animationSeek(it); onChanged(); refresh(true) },
                 onFrameMenu = { frameMenu(row, it, index) })
