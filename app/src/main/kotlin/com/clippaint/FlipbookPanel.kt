@@ -185,10 +185,11 @@ class FlipbookPanel(
         (controls.getChildAt(1) as? TextView)?.text = if (state[3] == 1) "Ⅱ" else "▶"
         if (changed) rebuildTracks()
         else {
-            // Frame selection changes are cheap: redraw each strip without rebuilding rows.
-            tracksHost.children.forEach { row ->
-                val scroller = (row as? LinearLayout)?.getChildAt(2) as? HorizontalScrollView
-                scroller?.getChildAt(0)?.invalidate()
+            // Frame selection changes are cheap: update the selected cell in place.
+            for (i in 0 until tracksHost.childCount) {
+                val row = tracksHost.getChildAt(i) as? LinearLayout ?: continue
+                val scroller = row.getChildAt(2) as? HorizontalScrollView ?: continue
+                (scroller.getChildAt(0) as? TimelineFrameStrip)?.setCurrentFrame(currentFrames)
             }
         }
     }
