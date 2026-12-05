@@ -73,7 +73,7 @@ private class StudioDocument {
     val tracks = mutableListOf(StudioTrack(1L, "Desenho 1"))
     var currentFrame = 0
     var fps = 12
-    var duration = 96
+    var duration = 1
     var selectedTrack = 0
     var selectedClipId = -1L
     var onion = true
@@ -83,9 +83,16 @@ private class StudioDocument {
     val activeTrack: StudioTrack get() = tracks.getOrNull(selectedTrack) ?: tracks.first()
     fun addTrack() { tracks.add(0, StudioTrack(nextId++, "Faixa ${tracks.size + 1}")); selectedTrack = 0; selectedClipId = -1L }
     fun addClip(kind: ClipKind) {
-        val clip = StudioClip(nextId++, when (kind) { ClipKind.FLIPBOOK -> "Flipbook"; ClipKind.DRAWING -> "Desenho"; ClipKind.TEXT -> "Texto" }, kind, currentFrame, if (kind == ClipKind.FLIPBOOK) 24 else duration - currentFrame)
+        // A new clip begins with one exposure only; the user adds frames explicitly.
+        val clip = StudioClip(
+            nextId++,
+            when (kind) { ClipKind.FLIPBOOK -> "Flipbook"; ClipKind.DRAWING -> "Desenho"; ClipKind.TEXT -> "Texto" },
+            kind, currentFrame, 1
+        )
         clip.syncNativeState()
-        activeTrack.clips.add(clip); selectedClipId = clip.id
+        activeTrack.clips.add(clip)
+        selectedClipId = clip.id
+        duration = max(duration, currentFrame + 1)
     }
     fun localFrame(clip: StudioClip) = (currentFrame - clip.start).coerceIn(0, max(0, clip.duration - 1))
 }
@@ -103,6 +110,9 @@ class DreamsStudioActivity : Activity() {
     private var timelineLayoutTrackCount = -1
     private lateinit var timeline: StudioTimeline
     private lateinit var timelineScroll: HorizontalScrollView
+    private lateinit var timelineVerticalScroll: ScrollView
+    private lateinit var timelinePanel: LinearLayout
+    private var timelinePanelHeightDp = 196
     private lateinit var status: TextView
     private lateinit var playbackButton: ImageButton
     private val modeButtons = mutableMapOf<StudioMode, ImageButton>()
@@ -223,51 +233,105 @@ class DreamsStudioActivity : Activity() {
             topMargin = dp(8); rightMargin = dp(9)
         })
 
-        val rail = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(3), dp(5), dp(3), dp(5))
-            background = bg(Color.rgb(31, 32, 33), 18)
-            elevation = dp(5).toFloat()
+        // Ferramentas em faixa horizontal, com ícones compactos como no editor de referência.
+        val toolbarScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            setBackgroundColor(Color.rgb(25, 26, 27))
         }
-        fun railButton(icon: Int, desc: String, active: Boolean = false, action: () -> Unit) {
-            val b = iconBtn(icon, desc, 42, 42, action)
-            b.background = ripple(bg(if (active) Color.rgb(67, 69, 71) else Color.TRANSPARENT, 12), 0x22FFFFFF)
-            rail.addView(b, lp(42, 42))
+        val toolbar = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(7), dp(3), dp(7), dp(3))
         }
-        railButton(R.drawable.ic_brush, "Pincel", tool == StudioTool.DRAW) {
+        fun addTool(icon: Int, desc: String, active: Boolean = false, action: () -> Unit) {
+            val button = iconBtn(icon, desc, 42, 42, action)
+            button.background = ripple(
+                bg(if (active) Color.rgb(70, 73, 76) else Color.TRANSPARENT, 12),
+                0x22FFFFFF
+            )
+            toolbar.addView(button, lp(42, 42))
+        }
+        addTool(R.drawable.ic_brush, "Pincel", tool == StudioTool.DRAW) {
             tool = StudioTool.DRAW; Native.setTool(0); refresh()
         }
-        railButton(R.drawable.ic_eraser, "Borracha", tool == StudioTool.ERASE) {
+        addTool(R.drawable.ic_eraser, "Borracha", tool == StudioTool.ERASE) {
             tool = StudioTool.ERASE; Native.setTool(1); refresh()
         }
-        railButton(R.drawable.ic_lasso, "Selecionar", tool == StudioTool.SELECT) {
+        addTool(R.drawable.ic_lasso, "Seleção", tool == StudioTool.SELECT) {
             tool = StudioTool.SELECT; Native.setTool(3); refresh()
         }
-        railButton(R.drawable.ic_finger, "Alternar deslocamento do canvas", panMode) {
-            panMode = !panMode; Native.setFlag(2, !panMode); refresh()
-        }
-        railButton(R.drawable.ic_palette, "Cor do pincel") { cycleColor(); refresh() }
-        railButton(R.drawable.ic_size, "Tamanho do pincel") {
-            brushSize = if (brushSize < 5f) 8f else if (brushSize < 10f) 14f else 4f
+        addTool(R.drawable.ic_finger, "Mover canvas", panMode) {
+            panMode = !panMode
+            Native.setFlag(2, !panMode)
             refresh()
         }
-        railButton(R.drawable.ic_grid, "Ferramentas de malha") { showMeshMenu() }
-        railButton(R.drawable.ic_eye, "Alternar onion skin", doc.onion) {
+        addTool(R.drawable.ic_palette, "Cor do pincel") { cycleColor(); refresh() }
+        addTool(R.drawable.ic_size, "Tamanho do pincel") {
+            brushSize = when {
+                brushSize < 5f -> 8f
+                brushSize < 10f -> 14f
+                else -> 4f
+            }
+            Native.setBrushValue(false, 0, brushSize)
+            refresh()
+        }
+        addTool(R.drawable.ic_grid, "Malha e deformação", meshVisible) { showMeshMenu() }
+        addTool(R.drawable.ic_eye, "Onion skin", doc.onion) {
             doc.onion = !doc.onion; commitStudioHistory(); refresh()
         }
-        stage.addView(rail, FrameLayout.LayoutParams(dp(48), WRAP, Gravity.START or Gravity.CENTER_VERTICAL).apply {
-            leftMargin = dp(10)
+        val toolbarDivider = View(this).apply { setBackgroundColor(Color.rgb(69, 71, 73)) }
+        toolbar.addView(toolbarDivider, LinearLayout.LayoutParams(dp(1), dp(25)).apply {
+            leftMargin = dp(5); rightMargin = dp(5)
         })
+        addTool(R.drawable.ic_star, "Criar quadro-chave") { addKeyframe() }
+        addTool(R.drawable.ic_plus, "Adicionar conteúdo") { showCreateMenu() }
+        toolbarScroll.addView(toolbar)
+        root.addView(toolbarScroll, LinearLayout.LayoutParams(-1, dp(49)))
+
         root.addView(stage, LinearLayout.LayoutParams(-1, 0, 1f))
 
         // Timeline header and frame lanes, kept visible at the bottom like a compact animation desk.
-        val timelinePanel = LinearLayout(this).apply {
+        timelinePanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = bg(Color.rgb(25, 26, 27), 16)
-            setPadding(dp(6), dp(4), dp(6), dp(3))
+            setPadding(dp(6), dp(2), dp(6), dp(3))
             elevation = dp(6).toFloat()
         }
+
+        // Pega central que permite aumentar ou reduzir a altura da timeline com o dedo.
+        var resizeStartY = 0f
+        var resizeStartHeight = timelinePanelHeightDp
+        val resizeHandle = FrameLayout(this).apply {
+            setBackgroundColor(Color.rgb(25, 26, 27))
+            addView(View(this@DreamsStudioActivity).apply {
+                background = bg(Color.rgb(115, 118, 121), 4)
+            }, FrameLayout.LayoutParams(dp(48), dp(4), Gravity.CENTER))
+            setOnTouchListener { _, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        resizeStartY = event.rawY
+                        resizeStartHeight = timelinePanelHeightDp
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val deltaDp = ((resizeStartY - event.rawY) / resources.displayMetrics.density).roundToInt()
+                        val maxHeight = (resources.displayMetrics.heightPixels / resources.displayMetrics.density * 0.72f)
+                            .roundToInt().coerceAtLeast(180)
+                        timelinePanelHeightDp = (resizeStartHeight + deltaDp).coerceIn(112, maxHeight)
+                        timelinePanel.layoutParams = (timelinePanel.layoutParams as LinearLayout.LayoutParams).apply {
+                            height = dp(timelinePanelHeightDp)
+                        }
+                        timelinePanel.requestLayout()
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
+                    else -> true
+                }
+            }
+        }
+        timelinePanel.addView(resizeHandle, LinearLayout.LayoutParams(-1, dp(16)))
+
         val timelineHead = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(3), 0, dp(3), 0)
@@ -288,15 +352,19 @@ class DreamsStudioActivity : Activity() {
         timelineHead.addView(iconBtn(android.R.drawable.ic_media_next, "Próximo frame") {
             doc.currentFrame = (doc.currentFrame + 1).coerceAtMost(doc.duration - 1); refresh()
         }, lp(34, 34))
-        timelineHead.addView(iconBtn(R.drawable.ic_plus, "Adicionar frame") { addFrame() }, lp(34, 34))
+        timelineHead.addView(iconBtn(R.drawable.ic_plus, "Adicionar frame") {
+            addFrame()
+        }, lp(34, 34))
         timelineHead.addView(iconBtn(R.drawable.ic_duplicate, "Duplicar frame") { duplicateFrame() }, lp(34, 34))
         timelineHead.addView(iconBtn(R.drawable.ic_trash, "Eliminar frame") { deleteFrame() }, lp(34, 34))
         timelineHead.addView(iconBtn(R.drawable.ic_more, "Opções da timeline") { showTimelineMenu() }, lp(34, 34))
         timelinePanel.addView(timelineHead, LinearLayout.LayoutParams(-1, dp(36)))
 
         timelineScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
+            isHorizontalScrollBarEnabled = true
+            isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
+            scrollBarStyle = View.SCROLLBARS_INSIDE_OVERLAY
             setBackgroundColor(Color.rgb(22, 23, 24))
         }
         timeline = StudioTimeline(this, doc, { track, clip, frame ->
@@ -309,14 +377,17 @@ class DreamsStudioActivity : Activity() {
             refresh()
         }, { frame -> thumbnailForFrame(frame) })
         timelineScroll.addView(timeline)
-        val timelineViewport = ScrollView(this).apply {
+
+        timelineVerticalScroll = ScrollView(this).apply {
             isFillViewport = false
-            isVerticalScrollBarEnabled = false
+            isVerticalScrollBarEnabled = true
+            isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
+            scrollBarStyle = View.SCROLLBARS_INSIDE_OVERLAY
             addView(timelineScroll, FrameLayout.LayoutParams(-1, dp(max(112, 25 + doc.tracks.size * 52))))
         }
-        timelinePanel.addView(timelineViewport, LinearLayout.LayoutParams(-1, dp(120)))
-        root.addView(timelinePanel, LinearLayout.LayoutParams(-1, dp(172)).apply {
+        timelinePanel.addView(timelineVerticalScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(timelinePanel, LinearLayout.LayoutParams(-1, dp(timelinePanelHeightDp)).apply {
             setMargins(dp(7), dp(3), dp(7), dp(3))
         })
 
@@ -347,7 +418,6 @@ class DreamsStudioActivity : Activity() {
 
         setContentView(root)
 
-        ensureClip()
         Native.studioHistoryReset(studioSnapshot())
         refresh()
     }
@@ -380,7 +450,6 @@ class DreamsStudioActivity : Activity() {
         }.show()
     }
 
-    private fun ensureClip() { if (doc.selectedClip == null) doc.addClip(ClipKind.FLIPBOOK) }
     private fun showCreateMenu() {
         val options = arrayOf("Flipbook (quadro a quadro)", "Desenho", "Texto", "Faixa")
         AlertDialog.Builder(this).setTitle("Adicionar conteúdo").setItems(options) { _, which ->
@@ -411,7 +480,13 @@ class DreamsStudioActivity : Activity() {
     }
     private fun addFrame() {
         val clip = doc.selectedClip
-        if (clip == null || clip.kind != ClipKind.FLIPBOOK) { toast("Seleciona um Flipbook"); return }
+        if (clip == null) {
+            doc.addClip(ClipKind.FLIPBOOK)
+            commitStudioHistory()
+            refresh()
+            return
+        }
+        if (clip.kind != ClipKind.FLIPBOOK) { toast("Seleciona um Flipbook"); return }
         val insert = doc.localFrame(clip) + 1
         clip.frames.toList().sortedByDescending { it.first }.forEach { (index, strokes) ->
             if (index >= insert) { clip.frames.remove(index); clip.frames[index + 1] = strokes }
@@ -783,9 +858,10 @@ class DreamsStudioActivity : Activity() {
         }
         if (::timeline.isInitialized) {
             if (timelineLayoutDuration != doc.duration || timelineLayoutTrackCount != doc.tracks.size) {
-                val timelineHeight = max(112, 25 + doc.tracks.size * 52)
-                timelineScroll.layoutParams = FrameLayout.LayoutParams(-1, dp(timelineHeight))
-                timeline.layoutParams = FrameLayout.LayoutParams(dp(88 + doc.duration * 28), dp(timelineHeight))
+                val contentHeight = max(112, 25 + doc.tracks.size * 52)
+                val contentWidth = max(116, 88 + doc.duration * 28)
+                timelineScroll.layoutParams = FrameLayout.LayoutParams(-1, dp(contentHeight))
+                timeline.layoutParams = FrameLayout.LayoutParams(dp(contentWidth), dp(contentHeight))
                 timelineLayoutDuration = doc.duration
                 timelineLayoutTrackCount = doc.tracks.size
             }
@@ -1215,9 +1291,6 @@ private class StudioTimeline(ctx: Context, private val doc: StudioDocument, priv
                                 }
                             }
                             canvas.restore()
-                        } else if (local == 0) {
-                            p.color = Color.rgb(125, 128, 130)
-                            canvas.drawCircle(tile.centerX(), tile.centerY(), dp(1.5f).toFloat(), p)
                         }
                     }
                 }
