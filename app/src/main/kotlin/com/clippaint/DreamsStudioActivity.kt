@@ -20,6 +20,7 @@ import kotlin.math.*
 private enum class StudioMode(val title: String) { COMPOSE("Compor"), PERFORM("Executar"), KEYFRAME("Quadro-chave") }
 private enum class StudioTool { DRAW, ERASE, SELECT }
 private enum class ClipKind { DRAWING, FLIPBOOK, TEXT }
+private enum class StudioDockEdge { FREE, LEFT, RIGHT, TOP, BOTTOM }
 private data class StudioPoint(val x: Float, val y: Float)
 private data class StudioStroke(val color: Int, val width: Float, val points: MutableList<StudioPoint> = mutableListOf())
 private data class StudioKey(val frame: Int, val x: Float, val y: Float, val scale: Float, val rotation: Float, val opacity: Float)
@@ -100,6 +101,17 @@ private class StudioDocument {
 class DreamsStudioActivity : Activity() {
     private val doc = StudioDocument()
     private lateinit var drawingCanvas: CanvasView
+    private lateinit var stage: FrameLayout
+    private lateinit var miniFlipbookPanel: LinearLayout
+    private lateinit var miniFlipbookBody: LinearLayout
+    private val miniFlipbookImages = ArrayList<ImageView>()
+    private var timelineDockEdge = StudioDockEdge.BOTTOM
+    private var miniFlipbookDockEdge = StudioDockEdge.RIGHT
+    private var timelineFreeX = 0
+    private var timelineFreeY = 0
+    private var miniFreeX = 0
+    private var miniFreeY = 0
+    private var miniFlipbookVisible = false
     private lateinit var sourceProject: Project
     private var nativeFrame = -1
     private val frameExposureFiles = java.util.TreeMap<Int, String>()
@@ -118,7 +130,6 @@ class DreamsStudioActivity : Activity() {
     private val modeButtons = mutableMapOf<StudioMode, ImageButton>()
     private var mode = StudioMode.COMPOSE
     private var tool = StudioTool.DRAW
-    private var panMode = false
     private var playing = false
     private var brushColor = Color.BLACK
     private var brushSize = 4f
@@ -169,6 +180,8 @@ class DreamsStudioActivity : Activity() {
         val projectId = intent.getStringExtra("id")
         sourceProject = projectId?.let { ProjectStore.load(this, it) } ?: run { finish(); return }
         EditorActivity.ensureNative(this)
+        // One finger always paints. Two fingers are reserved for canvas pan/zoom/rotation.
+        Native.setFlag(2, true)
         Native.animationClearAll()
         load()
         indexNativeFrameFiles()
@@ -211,7 +224,7 @@ class DreamsStudioActivity : Activity() {
         root.addView(top, LinearLayout.LayoutParams(-1, dp(46)))
 
         // The drawing surface owns the whole stage. Floating tools do not consume canvas space.
-        val stage = FrameLayout(this).apply {
+        stage = FrameLayout(this).apply {
             setBackgroundColor(Color.rgb(30, 31, 32))
             clipChildren = false
         }
@@ -245,12 +258,12 @@ class DreamsStudioActivity : Activity() {
             setPadding(dp(7), dp(3), dp(7), dp(3))
         }
         fun addTool(icon: Int, desc: String, active: Boolean = false, action: () -> Unit) {
-            val button = iconBtn(icon, desc, 42, 42, action)
+            val button = iconBtn(icon, desc, 36, 36, action)
             button.background = ripple(
                 bg(if (active) Color.rgb(70, 73, 76) else Color.TRANSPARENT, 12),
                 0x22FFFFFF
             )
-            toolbar.addView(button, lp(42, 42))
+            toolbar.addView(button, lp(36, 36))
         }
         addTool(R.drawable.ic_brush, "Pincel", tool == StudioTool.DRAW) {
             tool = StudioTool.DRAW; Native.setTool(0); refresh()
@@ -260,11 +273,6 @@ class DreamsStudioActivity : Activity() {
         }
         addTool(R.drawable.ic_lasso, "Seleção", tool == StudioTool.SELECT) {
             tool = StudioTool.SELECT; Native.setTool(3); refresh()
-        }
-        addTool(R.drawable.ic_finger, "Mover canvas", panMode) {
-            panMode = !panMode
-            Native.setFlag(2, !panMode)
-            refresh()
         }
         addTool(R.drawable.ic_palette, "Cor do pincel") { cycleColor(); refresh() }
         addTool(R.drawable.ic_size, "Tamanho do pincel") {
@@ -287,7 +295,7 @@ class DreamsStudioActivity : Activity() {
         addTool(R.drawable.ic_star, "Criar quadro-chave") { addKeyframe() }
         addTool(R.drawable.ic_plus, "Adicionar conteúdo") { showCreateMenu() }
         toolbarScroll.addView(toolbar)
-        root.addView(toolbarScroll, LinearLayout.LayoutParams(-1, dp(49)))
+        root.addView(toolbarScroll, LinearLayout.LayoutParams(-1, dp(44)))
 
         root.addView(stage, LinearLayout.LayoutParams(-1, 0, 1f))
 
@@ -299,33 +307,61 @@ class DreamsStudioActivity : Activity() {
             elevation = dp(6).toFloat()
         }
 
-        // Pega central que permite aumentar ou reduzir a altura da timeline com o dedo.
-        var resizeStartY = 0f
-        var resizeStartHeight = timelinePanelHeightDp
+        // Handle: arrastar livremente e encaixar a Timeline em qualquer borda.
         val resizeHandle = FrameLayout(this).apply {
             setBackgroundColor(Color.rgb(25, 26, 27))
             addView(View(this@DreamsStudioActivity).apply {
                 background = bg(Color.rgb(115, 118, 121), 4)
             }, FrameLayout.LayoutParams(dp(48), dp(4), Gravity.CENTER))
+            var downRawX = 0f
+            var downRawY = 0f
+            var startX = 0
+            var startY = 0
+            var moved = false
             setOnTouchListener { _, event ->
+                val lp = timelinePanel.layoutParams as? FrameLayout.LayoutParams
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
-                        resizeStartY = event.rawY
-                        resizeStartHeight = timelinePanelHeightDp
+                        downRawX = event.rawX
+                        downRawY = event.rawY
+                        startX = lp?.leftMargin ?: dp(6)
+                        startY = lp?.topMargin ?: dp(6)
+                        moved = false
                         true
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        val deltaDp = ((resizeStartY - event.rawY) / resources.displayMetrics.density).roundToInt()
-                        val maxHeight = (resources.displayMetrics.heightPixels / resources.displayMetrics.density * 0.72f)
-                            .roundToInt().coerceAtLeast(180)
-                        timelinePanelHeightDp = (resizeStartHeight + deltaDp).coerceIn(112, maxHeight)
-                        timelinePanel.layoutParams = (timelinePanel.layoutParams as LinearLayout.LayoutParams).apply {
-                            height = dp(timelinePanelHeightDp)
+                        val dx = (event.rawX - downRawX).roundToInt()
+                        val dy = (event.rawY - downRawY).roundToInt()
+                        if (kotlin.math.abs(dx) + kotlin.math.abs(dy) > dp(5)) moved = true
+                        if (moved) {
+                            timelineDockEdge = StudioDockEdge.FREE
+                            timelineFreeX = startX + dx
+                            timelineFreeY = startY + dy
+                            updateTimelinePanelLayout()
                         }
-                        timelinePanel.requestLayout()
                         true
                     }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
+                    MotionEvent.ACTION_UP -> {
+                        if (moved) {
+                            val location = IntArray(2)
+                            stage.getLocationOnScreen(location)
+                            val x = (event.rawX - location[0]).roundToInt()
+                            val y = (event.rawY - location[1]).roundToInt()
+                            val edge = dp(34)
+                            timelineDockEdge = when {
+                                x < edge -> StudioDockEdge.LEFT
+                                x > stage.width - edge -> StudioDockEdge.RIGHT
+                                y < edge -> StudioDockEdge.TOP
+                                y > stage.height - edge -> StudioDockEdge.BOTTOM
+                                else -> StudioDockEdge.FREE
+                            }
+                            timelineFreeX = timelineFreeX.coerceIn(0, max(0, stage.width - dp(220)))
+                            timelineFreeY = timelineFreeY.coerceIn(0, max(0, stage.height - dp(112)))
+                            updateTimelinePanelLayout()
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> true
                     else -> true
                 }
             }
@@ -357,7 +393,53 @@ class DreamsStudioActivity : Activity() {
         }, lp(34, 34))
         timelineHead.addView(iconBtn(R.drawable.ic_duplicate, "Duplicar frame") { duplicateFrame() }, lp(34, 34))
         timelineHead.addView(iconBtn(R.drawable.ic_trash, "Eliminar frame") { deleteFrame() }, lp(34, 34))
-        timelineHead.addView(iconBtn(R.drawable.ic_more, "Opções da timeline") { showTimelineMenu() }, lp(34, 34))
+        timelineHead.addView(iconBtn(R.drawable.ic_grid, "Mostrar mini Flipbook") { toggleMiniFlipbook() }, lp(32, 34))
+        timelineHead.addView(iconBtn(R.drawable.ic_more, "Opções da timeline") { showTimelineMenu() }, lp(32, 34))
+        val resizeCorner = TextView(this).apply {
+            text = "◢"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(175, 178, 180))
+            contentDescription = "Redimensionar painel da Timeline"
+            setOnTouchListener(object : View.OnTouchListener {
+                var downX = 0f
+                var downY = 0f
+                var startW = 0
+                var startH = 0
+                override fun onTouch(v: View, e: MotionEvent): Boolean {
+                    when (e.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            downX = e.rawX; downY = e.rawY
+                            val p = timelinePanel.layoutParams as? FrameLayout.LayoutParams
+                            startW = p?.width ?: stage.width
+                            startH = p?.height ?: dp(timelinePanelHeightDp)
+                            return true
+                        }
+                        MotionEvent.ACTION_MOVE -> {
+                            val dx = (e.rawX - downX).roundToInt()
+                            val dy = (e.rawY - downY).roundToInt()
+                            if (timelineDockEdge == StudioDockEdge.LEFT || timelineDockEdge == StudioDockEdge.RIGHT) {
+                                val maxW = (stage.width * 0.65f).roundToInt()
+                                val nextW = (startW + if (timelineDockEdge == StudioDockEdge.LEFT) dx else -dx)
+                                    .coerceIn(dp(190), maxW.coerceAtLeast(dp(190)))
+                                val p = timelinePanel.layoutParams as FrameLayout.LayoutParams
+                                p.width = nextW
+                                if (timelineDockEdge == StudioDockEdge.RIGHT) p.leftMargin = stage.width - nextW - dp(6)
+                                timelinePanel.layoutParams = p
+                            } else {
+                                timelinePanelHeightDp = (startH + dy).coerceIn(dp(112), (stage.height * 0.72f).roundToInt()) /
+                                    resources.displayMetrics.density.toInt().coerceAtLeast(1)
+                                updateTimelinePanelLayout()
+                            }
+                            return true
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> return true
+                    }
+                    return false
+                }
+            })
+        }
+        timelineHead.addView(resizeCorner, lp(26, 34))
         timelinePanel.addView(timelineHead, LinearLayout.LayoutParams(-1, dp(36)))
 
         timelineScroll = HorizontalScrollView(this).apply {
@@ -387,9 +469,13 @@ class DreamsStudioActivity : Activity() {
             addView(timelineScroll, FrameLayout.LayoutParams(-1, dp(max(112, 25 + doc.tracks.size * 52))))
         }
         timelinePanel.addView(timelineVerticalScroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(timelinePanel, LinearLayout.LayoutParams(-1, dp(timelinePanelHeightDp)).apply {
+        stage.addView(timelinePanel, FrameLayout.LayoutParams(-1, dp(timelinePanelHeightDp),
+            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
             setMargins(dp(7), dp(3), dp(7), dp(3))
         })
+        stage.post { updateTimelinePanelLayout() }
+
+        buildMiniFlipbookPanel()
 
         // Modos de trabalho em ícones compactos, com rótulos acessíveis.
         val modes = LinearLayout(this).apply {
@@ -420,6 +506,261 @@ class DreamsStudioActivity : Activity() {
 
         Native.studioHistoryReset(studioSnapshot())
         refresh()
+    }
+
+    private fun updateTimelinePanelLayout() {
+        if (!::stage.isInitialized || !::timelinePanel.isInitialized || stage.width <= 0 || stage.height <= 0) return
+        val sw = stage.width
+        val sh = stage.height
+        val sideWidth = (sw * 0.43f).roundToInt().coerceIn(dp(210), max(dp(210), sw - dp(12)))
+        val horizontalHeight = dp(timelinePanelHeightDp).coerceIn(dp(112), (sh * 0.72f).roundToInt().coerceAtLeast(dp(112)))
+        val params = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.LEFT)
+        when (timelineDockEdge) {
+            StudioDockEdge.LEFT -> {
+                params.width = sideWidth; params.height = sh - dp(12)
+                params.leftMargin = dp(6); params.topMargin = dp(6)
+            }
+            StudioDockEdge.RIGHT -> {
+                params.width = sideWidth; params.height = sh - dp(12)
+                params.leftMargin = sw - sideWidth - dp(6); params.topMargin = dp(6)
+            }
+            StudioDockEdge.TOP -> {
+                params.width = sw - dp(12); params.height = horizontalHeight
+                params.leftMargin = dp(6); params.topMargin = dp(6)
+            }
+            StudioDockEdge.BOTTOM -> {
+                params.width = sw - dp(12); params.height = horizontalHeight
+                params.leftMargin = dp(6); params.topMargin = sh - horizontalHeight - dp(6)
+            }
+            StudioDockEdge.FREE -> {
+                val freeWidth = (sw * 0.72f).roundToInt().coerceIn(dp(240), max(dp(240), sw - dp(12)))
+                params.width = freeWidth; params.height = horizontalHeight
+                params.leftMargin = timelineFreeX.coerceIn(0, max(0, sw - freeWidth))
+                params.topMargin = timelineFreeY.coerceIn(0, max(0, sh - horizontalHeight))
+            }
+        }
+        timelinePanel.layoutParams = params
+        timelinePanel.requestLayout()
+    }
+
+    private fun buildMiniFlipbookPanel() {
+        miniFlipbookPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(6), dp(5), dp(6), dp(6))
+            background = bg(Color.rgb(25, 26, 27), 14)
+            elevation = dp(10).toFloat()
+            visibility = View.GONE
+        }
+        val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val handle = TextView(this).apply {
+            text = "━━"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(180, 183, 185))
+            contentDescription = "Arrastar mini Flipbook para qualquer posição"
+            setOnTouchListener(object : View.OnTouchListener {
+                var downX = 0f
+                var downY = 0f
+                var startX = 0
+                var startY = 0
+                var moved = false
+                override fun onTouch(v: View, e: MotionEvent): Boolean {
+                    when (e.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            downX = e.rawX; downY = e.rawY
+                            val p = miniFlipbookPanel.layoutParams as? FrameLayout.LayoutParams
+                            startX = p?.leftMargin ?: dp(8); startY = p?.topMargin ?: dp(8)
+                            moved = false
+                            return true
+                        }
+                        MotionEvent.ACTION_MOVE -> {
+                            val dx = (e.rawX - downX).roundToInt()
+                            val dy = (e.rawY - downY).roundToInt()
+                            if (kotlin.math.abs(dx) + kotlin.math.abs(dy) > dp(5)) moved = true
+                            if (moved) {
+                                miniFlipbookDockEdge = StudioDockEdge.FREE
+                                miniFreeX = startX + dx; miniFreeY = startY + dy
+                                updateMiniFlipbookLayout()
+                            }
+                            return true
+                        }
+                        MotionEvent.ACTION_UP -> {
+                            if (moved) {
+                                val location = IntArray(2); stage.getLocationOnScreen(location)
+                                val x = (e.rawX - location[0]).roundToInt()
+                                val y = (e.rawY - location[1]).roundToInt()
+                                val edge = dp(30)
+                                miniFlipbookDockEdge = when {
+                                    x < edge -> StudioDockEdge.LEFT
+                                    x > stage.width - edge -> StudioDockEdge.RIGHT
+                                    y < edge -> StudioDockEdge.TOP
+                                    y > stage.height - edge -> StudioDockEdge.BOTTOM
+                                    else -> StudioDockEdge.FREE
+                                }
+                                updateMiniFlipbookLayout()
+                            }
+                            return true
+                        }
+                        MotionEvent.ACTION_CANCEL -> return true
+                    }
+                    return false
+                }
+            })
+        }
+        head.addView(handle, LinearLayout.LayoutParams(dp(34), dp(28)))
+        head.addView(label("MINI FLIPBOOK", 10f, Color.WHITE, true),
+            LinearLayout.LayoutParams(0, dp(28), 1f))
+        head.addView(iconBtn(R.drawable.ic_close, "Fechar mini Flipbook") {
+            miniFlipbookVisible = false
+            miniFlipbookPanel.visibility = View.GONE
+        }, LinearLayout.LayoutParams(dp(28), dp(28)))
+        miniFlipbookPanel.addView(head, LinearLayout.LayoutParams(-1, dp(30)))
+
+        miniFlipbookBody = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        repeat(3) { index ->
+            val cell = FrameLayout(this).apply {
+                setBackgroundColor(if (index == 1) Color.rgb(73, 76, 79) else Color.rgb(43, 45, 47))
+            }
+            val image = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setPadding(dp(3), dp(3), dp(3), dp(3))
+                contentDescription = when (index) { 0 -> "Frame anterior"; 1 -> "Frame atual"; else -> "Próximo frame" }
+            }
+            cell.addView(image, FrameLayout.LayoutParams(-1, -1))
+            cell.setOnClickListener {
+                val clip = doc.selectedClip
+                if (clip == null || clip.kind != ClipKind.FLIPBOOK) {
+                    toast("Seleciona um Flipbook na Timeline")
+                    return@setOnClickListener
+                }
+                val delta = index - 1
+                doc.currentFrame = (doc.currentFrame + delta).coerceIn(clip.start, clip.start + clip.duration - 1)
+                refresh()
+            }
+            cell.setOnLongClickListener {
+                val clip = doc.selectedClip
+                if (clip != null && clip.kind == ClipKind.FLIPBOOK) {
+                    val menu = PopupMenu(this, cell)
+                    menu.menu.add("Duplicar frame")
+                    menu.menu.add("Adicionar frame")
+                    menu.menu.add("Eliminar frame")
+                    menu.setOnMenuItemClickListener { item ->
+                        when (item.title.toString()) {
+                            "Duplicar frame" -> duplicateFrame()
+                            "Adicionar frame" -> addFrame()
+                            "Eliminar frame" -> deleteFrame()
+                        }
+                        refresh()
+                        true
+                    }
+                    menu.show()
+                }
+                true
+            }
+            miniFlipbookImages.add(image)
+            miniFlipbookBody.addView(cell, LinearLayout.LayoutParams(0, dp(54), 1f).apply {
+                setMargins(dp(2), dp(2), dp(2), dp(2))
+            })
+        }
+        miniFlipbookBody.setOnTouchListener(object : View.OnTouchListener {
+            var downX = 0f
+            var lastStep = 0
+            override fun onTouch(v: View, e: MotionEvent): Boolean {
+                val clip = doc.selectedClip ?: return false
+                if (clip.kind != ClipKind.FLIPBOOK) return false
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> { downX = e.x; lastStep = 0; return true }
+                    MotionEvent.ACTION_MOVE -> {
+                        val step = ((downX - e.x) / dp(28).toFloat()).toInt()
+                        val diff = step - lastStep
+                        if (diff != 0) {
+                            doc.currentFrame = (doc.currentFrame + diff).coerceIn(clip.start, clip.start + clip.duration - 1)
+                            lastStep = step
+                            refresh()
+                        }
+                        return true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> return true
+                }
+                return false
+            }
+        })
+        miniFlipbookPanel.addView(miniFlipbookBody, LinearLayout.LayoutParams(-1, 0, 1f))
+        val actions = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        actions.addView(iconBtn(R.drawable.ic_back, "Desenho anterior") {
+            val clip = doc.selectedClip
+            if (clip != null && clip.kind == ClipKind.FLIPBOOK)
+                doc.currentFrame = (doc.currentFrame - 1).coerceAtLeast(clip.start)
+            refresh()
+        }, lp(30, 30))
+        actions.addView(iconBtn(android.R.drawable.ic_media_play, "Reproduzir ou pausar") {
+            togglePlayback()
+        }, lp(30, 30))
+        actions.addView(iconBtn(R.drawable.ic_plus, "Adicionar desenho ao Flipbook") { addFrame() }, lp(30, 30))
+        actions.addView(iconBtn(android.R.drawable.ic_media_next, "Próximo desenho") {
+            val clip = doc.selectedClip
+            if (clip != null && clip.kind == ClipKind.FLIPBOOK)
+                doc.currentFrame = (doc.currentFrame + 1).coerceAtMost(clip.start + clip.duration - 1)
+            refresh()
+        }, lp(30, 30))
+        miniFlipbookPanel.addView(actions, LinearLayout.LayoutParams(-1, dp(32)))
+        stage.addView(miniFlipbookPanel, FrameLayout.LayoutParams(dp(300), dp(116),
+            Gravity.RIGHT or Gravity.CENTER_VERTICAL).apply {
+            rightMargin = dp(8)
+        })
+        stage.post { updateMiniFlipbookLayout() }
+    }
+
+    private fun updateMiniFlipbookLayout() {
+        if (!::stage.isInitialized || !::miniFlipbookPanel.isInitialized || stage.width <= 0 || stage.height <= 0) return
+        val sw = stage.width
+        val sh = stage.height
+        val side = miniFlipbookDockEdge == StudioDockEdge.LEFT || miniFlipbookDockEdge == StudioDockEdge.RIGHT
+        miniFlipbookBody.orientation = if (side) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        val w = if (side) (sw * 0.38f).roundToInt().coerceIn(dp(150), max(dp(150), sw - dp(12)))
+            else min(dp(340), (sw * 0.78f).roundToInt())
+        val h = if (side) min(sh - dp(12), dp(250)) else dp(116)
+        val p = FrameLayout.LayoutParams(w, h, Gravity.TOP or Gravity.LEFT)
+        when (miniFlipbookDockEdge) {
+            StudioDockEdge.LEFT -> { p.leftMargin = dp(6); p.topMargin = (sh - h) / 2 }
+            StudioDockEdge.RIGHT -> { p.leftMargin = sw - w - dp(6); p.topMargin = (sh - h) / 2 }
+            StudioDockEdge.TOP -> { p.leftMargin = (sw - w) / 2; p.topMargin = dp(6) }
+            StudioDockEdge.BOTTOM -> { p.leftMargin = (sw - w) / 2; p.topMargin = sh - h - dp(6) }
+            StudioDockEdge.FREE -> { p.leftMargin = miniFreeX.coerceIn(0, max(0, sw - w)); p.topMargin = miniFreeY.coerceIn(0, max(0, sh - h)) }
+        }
+        miniFlipbookPanel.layoutParams = p
+    }
+
+    private fun toggleMiniFlipbook() {
+        val clip = doc.selectedClip
+        if (clip == null || clip.kind != ClipKind.FLIPBOOK) {
+            toast("Seleciona um Flipbook na Timeline primeiro")
+            return
+        }
+        miniFlipbookVisible = !miniFlipbookVisible
+        miniFlipbookPanel.visibility = if (miniFlipbookVisible) View.VISIBLE else View.GONE
+        if (miniFlipbookVisible) {
+            updateMiniFlipbookLayout()
+            refreshMiniFlipbook()
+        }
+    }
+
+    private fun refreshMiniFlipbook() {
+        val clip = doc.selectedClip
+        if (clip == null || clip.kind != ClipKind.FLIPBOOK) {
+            miniFlipbookImages.forEach { it.setImageDrawable(null) }
+            return
+        }
+        val frames = intArrayOf(doc.currentFrame - 1, doc.currentFrame, doc.currentFrame + 1)
+        miniFlipbookImages.forEachIndexed { index, image ->
+            val frame = frames[index]
+            val thumb = if (frame in clip.start until clip.start + clip.duration) thumbnailForFrame(frame) else null
+            image.setImageBitmap(thumb)
+            image.alpha = if (index == 1) 1f else 0.66f
+        }
     }
 
     private fun iconBtn(icon: Int, description: String, width: Int = 40, height: Int = 40, action: () -> Unit): ImageButton {
@@ -867,6 +1208,7 @@ class DreamsStudioActivity : Activity() {
             }
             timeline.invalidate()
         }
+        if (::miniFlipbookPanel.isInitialized && miniFlipbookVisible) refreshMiniFlipbook()
         if (::status.isInitialized) status.text =
             "${mode.title}  •  ${doc.currentFrame + 1}/${doc.duration}  •  ${doc.fps} FPS"
         if (::playbackButton.isInitialized) {
