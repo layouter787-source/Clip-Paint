@@ -521,3 +521,10 @@ JF(jstring, animationTrackName)(JNIEnv* env, jclass, jint index) {
     return toJ(env, E.ed.animationTrackName(index));
 }
 
+JF(jintArray, animationFrameThumbnail)(JNIEnv* env, jclass, jint layerIndex, jint frame, jint width, jint height) {
+    LOCK();
+    const std::vector<int32_t> pixels = E.ed.animationFrameThumbnail(layerIndex, frame, width, height);
+    if (pixels.empty()) return nullptr;
+    return toIntArray(env, std::vector<jint>(pixels.begin(), pixels.end()));
+}
+
