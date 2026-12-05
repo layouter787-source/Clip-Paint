@@ -22,6 +22,7 @@ class TimelineFrameStrip(
     private val fps: Int,
     zoomDp: Float,
     private val ruler: Boolean = false,
+    private val scrubOnSwipe: Boolean = false,
     private val onSelect: (Int) -> Unit,
     private val onFrameMenu: (Int) -> Unit
 ) : View(context) {
@@ -31,11 +32,13 @@ class TimelineFrameStrip(
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var downX = 0f
     private var didLongPress = false
+    private var lastScrubFrame = -1
 
     private val gesture = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent): Boolean {
             downX = e.x
             didLongPress = false
+            lastScrubFrame = frameAt(e.x)
             return true
         }
 
@@ -55,7 +58,16 @@ class TimelineFrameStrip(
 
         override fun onScroll(
             e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float
-        ): Boolean = true
+        ): Boolean {
+            if (scrubOnSwipe) {
+                val frame = frameAt(e2.x).coerceIn(0, frames - 1)
+                if (frame != lastScrubFrame) {
+                    lastScrubFrame = frame
+                    onSelect(frame)
+                }
+            }
+            return true
+        }
     })
 
     init {
