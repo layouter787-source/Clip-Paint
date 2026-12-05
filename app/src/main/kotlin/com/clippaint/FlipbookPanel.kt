@@ -288,7 +288,11 @@ class FlipbookPanel(
             tracksHost.addView(row, lp(MATCH, dp(52f)))
         }
         if (count == 0) tracksHost.addView(label(context, "Adicione uma faixa de desenho.", 12f, T.DIM))
-        val target = (selected * zoomDp * resources.displayMetrics.density).toInt()
-        trackScrolls.toList().forEach { it.post { it.scrollTo(target, 0) } }
+        trackScrolls.toList().forEach { scroll ->
+            scroll.post {
+                val stripView = scroll.getChildAt(0) as? TimelineFrameStrip
+                scroll.scrollTo(stripView?.offsetForFrame(selected) ?: 0, 0)
+            }
+        }
     }
 }
