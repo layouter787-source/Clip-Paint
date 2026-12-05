@@ -109,4 +109,7 @@ object Native {
     @JvmStatic external fun animationTrackCount(): Int
     @JvmStatic external fun animationTrackName(index: Int): String
     @JvmStatic external fun animationFrameThumbnail(layerIndex: Int, frame: Int, width: Int, height: Int): IntArray?
+    @JvmStatic external fun animationSetExposure(layerIndex: Int, frame: Int, exposure: Int): Boolean
+    @JvmStatic external fun animationSplitExposure(layerIndex: Int, frame: Int): Boolean
+    @JvmStatic external fun animationFillExposure(layerIndex: Int, frame: Int): Boolean
 }
