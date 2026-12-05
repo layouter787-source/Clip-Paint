@@ -528,3 +528,33 @@ JF(jintArray, animationFrameThumbnail)(JNIEnv* env, jclass, jint layerIndex, jin
     return toIntArray(env, std::vector<jint>(pixels.begin(), pixels.end()));
 }
 
+JF(jboolean, animationSetExposure)(JNIEnv*, jclass, jint layerIndex, jint frame, jint exposure) {
+    bool ok;
+    {
+        LOCK();
+        ok = E.ed.setAnimationExposure(layerIndex, frame, exposure);
+    }
+    if (ok) Engine::get().requestRender(12);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JF(jboolean, animationSplitExposure)(JNIEnv*, jclass, jint layerIndex, jint frame) {
+    bool ok;
+    {
+        LOCK();
+        ok = E.ed.splitAnimationExposure(layerIndex, frame);
+    }
+    if (ok) Engine::get().requestRender(12);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JF(jboolean, animationFillExposure)(JNIEnv*, jclass, jint layerIndex, jint frame) {
+    bool ok;
+    {
+        LOCK();
+        ok = E.ed.fillAnimationExposure(layerIndex, frame);
+    }
+    if (ok) Engine::get().requestRender(12);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
