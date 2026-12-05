@@ -3,45 +3,42 @@ package com.clippaint
 import android.content.Context
 import android.graphics.Color
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.ScrollView
 import android.widget.TextView
 
 /**
- * Timeline visual do Clip Paint.
- *
- * Os dados de frames e playback continuam no motor C++; esta classe trata apenas
- * da apresentacao Kotlin, navegacao e gestos da interface.
+ * Timeline inspired by the Procreate Dreams workflow: fixed track headers,
+ * time ruler, horizontally scrollable frame strips and a separately resizable dock.
+ * The native C++ engine remains the source of truth for animation state.
  */
 class AnimationPanel(
     context: Context,
     private val onChanged: () -> Unit,
-    private val onResize: (Int) -> Unit
+    private val onResize: (Int) -> Unit,
+    private val onOpenFlipbook: () -> Unit
 ) : LinearLayout(context) {
     private val controls = LinearLayout(context)
     private val tracksHost = LinearLayout(context)
     private val frameInfo = label(context, "", 12f, T.DIM, true)
     private val timelineScrolls = ArrayList<HorizontalScrollView>()
     private var lastState = IntArray(0)
-    private var cellWidthDp = 38
+    private var zoomDp = 38f
     private var syncingScroll = false
-    private var panelHeightPx = dp(360f)
     private lateinit var rulerStrip: HorizontalScrollView
 
     private fun actionChip(text: String, description: String, action: () -> Unit): Chip {
         return Chip(context, text, true).apply {
             contentDescription = description
             tooltipText = description
-            setOnClickListener {
-                action()
-                refresh(true)
-                onChanged()
+            setOnClickListener { action(); refresh(true); onChanged() }
+            layoutParams = lp(WRAP, dp(34f)).apply {
+                setMargins(dp(2f), 0, dp(2f), 0)
             }
-            layoutParams = lp(WRAP, dp(34f))
         }
     }
 
@@ -52,9 +49,9 @@ class AnimationPanel(
         syncingScroll = false
     }
 
-    private fun makeStrip(content: View): HorizontalScrollView {
+    private fun horizontalStrip(content: View): HorizontalScrollView {
         return HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = true
+            isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
             addView(content, FrameLayout.LayoutParams(WRAP, WRAP))
             setOnScrollChangeListener { view, x, _, _, _ ->
@@ -64,35 +61,59 @@ class AnimationPanel(
         }
     }
 
-    private fun frameCells(count: Int, currentFrame: Int, clickable: Boolean): LinearLayout {
-        return LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            for (frame in 0 until count) {
-                val cell = TextView(context).apply {
-                    text = if (clickable || frame % 5 == 0) (frame + 1).toString() else ""
-                    gravity = Gravity.CENTER
-                    textSize = 10.5f
-                    setTextColor(if (frame == currentFrame) Color.WHITE else T.DIM)
-                    background = roundBg(
-                        if (frame == currentFrame) T.ACCENT else T.SURFACE3,
-                        dp(5f).toFloat()
-                    )
-                    if (clickable) {
-                        contentDescription = "Ir para o frame ${frame + 1}"
-                        setOnClickListener {
-                            Native.animationSeek(frame)
-                            onChanged()
-                            refresh(true)
-                        }
-                    }
-                    layoutParams = lp(dp(cellWidthDp.toFloat()), dp(29f)).apply {
-                        setMargins(dp(2f), dp(2f), dp(2f), dp(2f))
-                    }
+    private fun showFrameMenu(anchor: View, frame: Int) {
+        val menu = PopupMenu(context, anchor)
+        menu.menu.add("Ir para frame ${frame + 1}")
+        menu.menu.add("Inserir frame vazio depois")
+        menu.menu.add("Duplicar frame")
+        menu.menu.add("Apagar frame")
+        menu.menu.add("Limpar desenho da faixa ativa")
+        menu.setOnMenuItemClickListener { item ->
+            when (item.title.toString()) {
+                "Ir para frame ${frame + 1}" -> Native.animationSeek(frame)
+                "Inserir frame vazio depois" -> {
+                    Native.animationSeek(frame)
+                    Native.animationInsertFrame(false)
                 }
-                addView(cell)
+                "Duplicar frame" -> {
+                    Native.animationSeek(frame)
+                    Native.animationInsertFrame(true)
+                }
+                "Apagar frame" -> {
+                    Native.animationSeek(frame)
+                    Native.animationRemoveFrame()
+                }
+                "Limpar desenho da faixa ativa" -> {
+                    Native.animationSeek(frame)
+                    Native.layerOp(6, Native.activeLayer(), 0f)
+                }
             }
+            refresh(true)
+            onChanged()
+            true
         }
+        menu.show()
+    }
+
+    private fun showTrackMenu(anchor: View, index: Int) {
+        Native.layerOp(7, index, 0f)
+        val menu = PopupMenu(context, anchor)
+        menu.menu.add("Duplicar faixa")
+        menu.menu.add("Mover faixa para cima")
+        menu.menu.add("Mover faixa para baixo")
+        menu.menu.add("Eliminar faixa")
+        menu.setOnMenuItemClickListener { item ->
+            when (item.title.toString()) {
+                "Duplicar faixa" -> Native.layerOp(1, index, 0f)
+                "Mover faixa para cima" -> Native.layerOp(4, index, 0f)
+                "Mover faixa para baixo" -> Native.layerOp(5, index, 0f)
+                "Eliminar faixa" -> Native.layerOp(2, index, 0f)
+            }
+            refresh(true)
+            onChanged()
+            true
+        }
+        menu.show()
     }
 
     init {
@@ -101,35 +122,31 @@ class AnimationPanel(
         elevation = dp(10f).toFloat()
         setPadding(dp(10f), dp(4f), dp(10f), dp(8f))
 
-        // Pega de redimensionamento: arrastar para cima/baixo altera a altura do painel.
         val resizeGrip = TextView(context).apply {
             text = "━━━━━━━━"
             gravity = Gravity.CENTER
             textSize = 12f
             setTextColor(T.DIM)
             contentDescription = "Arrastar para redimensionar a timeline"
-            isClickable = true
             setOnTouchListener(object : View.OnTouchListener {
                 private var downY = 0f
                 private var startHeight = 0
-                override fun onTouch(v: View, event: MotionEvent): Boolean {
+                override fun onTouch(v: View, event: android.view.MotionEvent): Boolean {
                     when (event.actionMasked) {
-                        MotionEvent.ACTION_DOWN -> {
+                        android.view.MotionEvent.ACTION_DOWN -> {
                             downY = event.rawY
-                            startHeight = panelHeightPx
+                            startHeight = this@AnimationPanel.height.takeIf { it > 0 } ?: dp(360f)
                             return true
                         }
-                        MotionEvent.ACTION_MOVE -> {
-                            val delta = (downY - event.rawY).toInt()
-                            panelHeightPx = (startHeight + delta).coerceAtLeast(dp(200f))\n                            onResize(panelHeightPx)
+                        android.view.MotionEvent.ACTION_MOVE -> {
+                            onResize((startHeight + (downY - event.rawY).toInt()).coerceAtLeast(dp(190f)))
                             return true
                         }
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> return true
+                        android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> return true
                     }
                     return false
                 }
             })
-            layoutParams = lp(MATCH, dp(22f))
         }
         addView(resizeGrip, lp(MATCH, dp(22f)))
 
@@ -147,31 +164,13 @@ class AnimationPanel(
             val s = Native.animationState()
             Native.animationSeek((s.getOrNull(1) ?: 0) + 1)
         })
-        controls.addView(actionChip("+", "Novo frame vazio") {
-            Native.animationInsertFrame(false)
+        controls.addView(actionChip("+", "Adicionar frame") { Native.animationInsertFrame(false) })
+        controls.addView(actionChip("＋ Faixa", "Adicionar faixa de desenho") {
+            Native.layerOp(0, 0, 0f)
         })
-        controls.addView(actionChip("⧉", "Duplicar frame atual") {
-            Native.animationInsertFrame(true)
-        })
-        controls.addView(actionChip("−", "Apagar frame atual") {
-            Native.animationRemoveFrame()
-        })
-        controls.addView(actionChip("−", "Diminuir zoom da timeline") {
-            cellWidthDp = (cellWidthDp - 4).coerceAtLeast(22)
-            refresh(true)
-        })
-        controls.addView(actionChip("+", "Aumentar zoom da timeline") {
-            cellWidthDp = (cellWidthDp + 4).coerceAtMost(76)
-            refresh(true)
-        })
-        controls.addView(actionChip("FPS−", "Diminuir velocidade") {
-            val fps = Native.animationState().getOrNull(0) ?: 24
-            Native.animationSetFps((fps - 1).coerceAtLeast(1))
-        })
-        controls.addView(actionChip("FPS+", "Aumentar velocidade") {
-            val fps = Native.animationState().getOrNull(0) ?: 24
-            Native.animationSetFps((fps + 1).coerceAtMost(120))
-        })
+        controls.addView(actionChip("Flipbook", "Abrir o ambiente Flipbook") { onOpenFlipbook() })
+        controls.addView(actionChip("−", "Diminuir zoom temporal") { zoomDp = (zoomDp - 4f).coerceAtLeast(18f) })
+        controls.addView(actionChip("+", "Aumentar zoom temporal") { zoomDp = (zoomDp + 4f).coerceAtMost(72f) })
         val controlsScroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -179,19 +178,22 @@ class AnimationPanel(
         }
         addView(controlsScroll, lp(MATCH, WRAP))
 
-        frameInfo.setPadding(dp(4f), dp(6f), dp(4f), dp(4f))
+        frameInfo.setPadding(dp(4f), dp(5f), dp(4f), dp(3f))
         addView(frameInfo, lp(MATCH, WRAP))
 
-        // Régua temporal. O cabeçalho de faixa permanece fixo; todos os strips
-        // partilham o mesmo deslocamento horizontal.
         val ruler = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            val title = label(context, "FRAME", 10f, T.DIM, true)
-            addView(title, lp(dp(78f), dp(34f)))
-            rulerStrip = makeStrip(frameCells(1, -1, false))\n            addView(rulerStrip, lp(0, dp(34f)).apply { weight = 1f })
+            val heading = label(context, "FAIXA", 10f, T.DIM, true)
+            addView(heading, lp(dp(102f), dp(36f)))
+            rulerStrip = horizontalStrip(
+                TimelineFrameStrip(context, 1, -1, 24, zoomDp, ruler = true,
+                    onSelect = { Native.animationSeek(it); refresh(true); onChanged() },
+                    onFrameMenu = { showFrameMenu(this, it) })
+            )
+            addView(rulerStrip, lp(0, dp(36f)).apply { weight = 1f })
         }
-        addView(ruler, lp(MATCH, dp(36f)))
+        addView(ruler, lp(MATCH, dp(38f)))
 
         val verticalScroll = ScrollView(context).apply {
             isFillViewport = false
@@ -208,49 +210,66 @@ class AnimationPanel(
         val state = Native.animationState()
         if (state.size < 8) return
         if (!force && state.contentEquals(lastState)) return
-        val previousFrame = lastState.getOrNull(1) ?: -1
-        val previousTracks = lastState.getOrNull(4) ?: -1
-        val previousCount = lastState.getOrNull(2) ?: -1
-        val previousFps = lastState.getOrNull(0) ?: -1
         lastState = state
-
-        val fps = state[0]
+        val fps = state[0].coerceAtLeast(1)
         val frame = state[1]
         val count = state[2].coerceAtLeast(1)
         val playing = state[3] == 1
-        frameInfo.text = "Frame ${frame + 1} / $count    •    ${fps} FPS" +
-            if (playing) "    •    Reproduzindo" else ""
+        frameInfo.text = "FRAME ${frame + 1} / $count    •    ${fps} FPS" +
+            if (playing) "    •    REPRODUZINDO" else ""
         (controls.getChildAt(1) as? TextView)?.text = if (playing) "Ⅱ" else "▶"
-
-        if (force || previousFrame != frame || previousTracks != state[4] ||
-            previousCount != count || previousFps != fps) {
-            rebuildTracks(frame, count)
-        }
+        rebuildTracks(frame, count, fps)
     }
 
-    private fun rebuildTracks(currentFrame: Int, frameCount: Int) {
+    private fun rebuildTracks(currentFrame: Int, frameCount: Int, fps: Int) {
         tracksHost.removeAllViews()
         timelineScrolls.clear()
-        val tracks = Native.animationTrackCount()
-        for (trackIndex in 0 until tracks) {
-            val line = LinearLayout(context).apply {
+        rulerStrip.removeAllViews()
+        rulerStrip.addView(
+            TimelineFrameStrip(context, frameCount, currentFrame, fps, zoomDp, ruler = true,
+                onSelect = { Native.animationSeek(it); refresh(true); onChanged() },
+                onFrameMenu = { showFrameMenu(rulerStrip, it) }),
+            FrameLayout.LayoutParams(WRAP, WRAP)
+        )
+        timelineScrolls.add(rulerStrip)
+
+        val count = Native.layerCount()
+        val active = Native.activeLayer()
+        for (index in 0 until count) {
+            val row = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
+                background = if (index == active) roundBg(0x332A91D5, dp(7f).toFloat()) else null
             }
-            val name = label(context, Native.animationTrackName(trackIndex), 11f, T.TEXT, true)
-            name.maxLines = 1
-            name.setPadding(dp(4f), 0, dp(8f), 0)
-            line.addView(name, lp(dp(78f), dp(36f)))
+            val visible = (Native.layerFlags(index) and 1) != 0
+            val eye = label(context, if (visible) "◉" else "○", 15f, if (visible) T.TEXT else T.DIM, true)
+            eye.gravity = Gravity.CENTER
+            eye.setOnClickListener {
+                Native.layerOp(8, index, 0f)
+                refresh(true)
+                onChanged()
+            }
+            row.addView(eye, lp(dp(30f), dp(38f)))
 
-            val strip = makeStrip(frameCells(frameCount, currentFrame, true))
-            line.addView(strip, lp(0, dp(38f)).apply { weight = 1f })
-            tracksHost.addView(line, lp(MATCH, dp(40f)))
+            val name = label(context, Native.layerName(index), 10f, if (index == active) T.TEXT else T.DIM, true)
+            name.maxLines = 1
+            name.setPadding(dp(3f), 0, dp(4f), 0)
+            name.setOnClickListener { Native.layerOp(7, index, 0f); refresh(true); onChanged() }
+            name.setOnLongClickListener { showTrackMenu(name, index); true }
+            row.addView(name, lp(dp(72f), dp(38f)))
+
+            val strip = horizontalStrip(
+                TimelineFrameStrip(context, frameCount, currentFrame, fps, zoomDp,
+                    onSelect = { Native.animationSeek(it); refresh(true); onChanged() },
+                    onFrameMenu = { showFrameMenu(row, it) })
+            )
+            row.addView(strip, lp(0, dp(40f)).apply { weight = 1f })
+            tracksHost.addView(row, lp(MATCH, dp(42f)))
         }
-        if (tracks == 0) {
-            tracksHost.addView(label(context, "Crie uma camada para começar a animar.", 12f, T.DIM))
+        if (count == 0) {
+            tracksHost.addView(label(context, "Adicione uma faixa para começar a animação.", 12f, T.DIM))
         }
-        // Mostra o frame selecionado sem limitar a timeline a uma janela de 24 frames.
-        val targetX = (currentFrame * dp(cellWidthDp.toFloat())).coerceAtLeast(0)
-        timelineScrolls.toList().forEach { it.post { it.scrollTo(targetX, 0) } }
+        val target = (currentFrame * zoomDp * resources.displayMetrics.density).toInt()
+        timelineScrolls.toList().forEach { it.post { it.scrollTo(target, 0) } }
     }
 }
