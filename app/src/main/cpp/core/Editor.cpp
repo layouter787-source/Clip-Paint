@@ -690,11 +690,30 @@ void Editor::applyAnimationFrame(int frame) {
             layer.tiles.assign(tileCount, nullptr);
             continue;
         }
-        const uint64_t celId = found->frames[(size_t)frame].celId;
-        const auto cel = animationCels_.find(celId);
-        if (cel == animationCels_.end() || cel->second.tiles.empty()) layer.tiles.assign(tileCount, nullptr);
-        else layer.tiles = cel->second.tiles;
-        if (layer.tiles.size() != tileCount) layer.tiles.resize(tileCount);
+
+        // Resolve held drawings: an exposed cel remains visible until its duration
+        // expires or another populated cel starts on this track.
+        int sourceFrame = -1;
+        for (int candidate = frame; candidate >= 0; --candidate) {
+            if (candidate >= (int)found->frames.size()) continue;
+            const AnimationFrame& candidateFrame = found->frames[(size_t)candidate];
+            if (!candidateFrame.enabled) continue;
+            const auto cel = animationCels_.find(candidateFrame.celId);
+            if (cel == animationCels_.end() || cel->second.tiles.empty()) continue;
+            if (frame - candidate < std::max(1, candidateFrame.exposure))
+                sourceFrame = candidate;
+            break;
+        }
+
+        if (sourceFrame < 0) {
+            layer.tiles.assign(tileCount, nullptr);
+        } else {
+            const uint64_t celId = found->frames[(size_t)sourceFrame].celId;
+            const auto cel = animationCels_.find(celId);
+            if (cel == animationCels_.end() || cel->second.tiles.empty()) layer.tiles.assign(tileCount, nullptr);
+            else layer.tiles = cel->second.tiles;
+            if (layer.tiles.size() != tileCount) layer.tiles.resize(tileCount);
+        }
     }
     displayedAnimationFrame_ = frame;
     doc.touch();
