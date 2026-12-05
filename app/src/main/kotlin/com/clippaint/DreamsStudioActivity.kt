@@ -507,8 +507,8 @@ class DreamsStudioActivity : Activity() {
                 }
             }
             modeButtons[m] = b
-            modes.addView(b, LinearLayout.LayoutParams(dp(48), dp(38)).apply {
-                setMargins(dp(5), 0, dp(5), 0)
+            modes.addView(b, LinearLayout.LayoutParams(dp(40), dp(34)).apply {
+                setMargins(dp(3), 0, dp(3), 0)
             })
         }
 
@@ -741,7 +741,12 @@ class DreamsStudioActivity : Activity() {
                 doc.currentFrame = (doc.currentFrame + 1).coerceAtMost(clip.start + clip.duration - 1)
             refresh()
         }, lp(30, 30))
-        miniFlipbookPanel.addView(actions, LinearLayout.LayoutParams(-1, dp(32)))
+        val actionScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(actions, FrameLayout.LayoutParams(WRAP, MATCH))
+        }
+        miniFlipbookPanel.addView(actionScroll, LinearLayout.LayoutParams(-1, dp(32)))
         stage.addView(miniFlipbookPanel, FrameLayout.LayoutParams(dp(300), dp(116),
             Gravity.RIGHT or Gravity.CENTER_VERTICAL).apply {
             rightMargin = dp(8)
