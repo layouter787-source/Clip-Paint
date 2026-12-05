@@ -921,7 +921,8 @@ bool Editor::splitAnimationExposure(int layerIndex, int frame) {
     const uint64_t destinationCelId = track->frames[(size_t)frame].celId;
     const auto source = animationCels_.find(sourceCelId);
     if (source == animationCels_.end() || source->second.tiles.empty()) return false;
-    animationCels_[destinationCelId] = source->second;
+    AnimationCel splitCel = source->second;
+    animationCels_[destinationCelId] = std::move(splitCel);
 
     const int oldDuration = std::max(1, track->frames[(size_t)sourceFrame].exposure);
     const int firstDuration = frame - sourceFrame;
