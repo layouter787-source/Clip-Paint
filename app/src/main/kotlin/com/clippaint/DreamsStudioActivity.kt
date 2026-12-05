@@ -427,8 +427,8 @@ class DreamsStudioActivity : Activity() {
                                 if (timelineDockEdge == StudioDockEdge.RIGHT) p.leftMargin = stage.width - nextW - dp(6)
                                 timelinePanel.layoutParams = p
                             } else {
-                                timelinePanelHeightDp = (startH + dy).coerceIn(dp(112), (stage.height * 0.72f).roundToInt()) /
-                                    resources.displayMetrics.density.toInt().coerceAtLeast(1)
+                                val nextHeightPx = (startH + dy).coerceIn(dp(112), (stage.height * 0.72f).roundToInt())
+                                timelinePanelHeightDp = (nextHeightPx / resources.displayMetrics.density).roundToInt()
                                 updateTimelinePanelLayout()
                             }
                             return true
@@ -623,67 +623,73 @@ class DreamsStudioActivity : Activity() {
         repeat(3) { index ->
             val cell = FrameLayout(this).apply {
                 setBackgroundColor(if (index == 1) Color.rgb(73, 76, 79) else Color.rgb(43, 45, 47))
+                isClickable = false
+                isFocusable = false
             }
             val image = ImageView(this).apply {
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 setPadding(dp(3), dp(3), dp(3), dp(3))
                 contentDescription = when (index) { 0 -> "Frame anterior"; 1 -> "Frame atual"; else -> "Próximo frame" }
+                isClickable = false
+                isFocusable = false
             }
             cell.addView(image, FrameLayout.LayoutParams(-1, -1))
-            cell.setOnClickListener {
-                val clip = doc.selectedClip
-                if (clip == null || clip.kind != ClipKind.FLIPBOOK) {
-                    toast("Seleciona um Flipbook na Timeline")
-                    return@setOnClickListener
-                }
-                val delta = index - 1
-                doc.currentFrame = (doc.currentFrame + delta).coerceIn(clip.start, clip.start + clip.duration - 1)
-                refresh()
-            }
-            cell.setOnLongClickListener {
-                val clip = doc.selectedClip
-                if (clip != null && clip.kind == ClipKind.FLIPBOOK) {
-                    val menu = PopupMenu(this, cell)
-                    menu.menu.add("Duplicar frame")
-                    menu.menu.add("Adicionar frame")
-                    menu.menu.add("Eliminar frame")
-                    menu.setOnMenuItemClickListener { item ->
-                        when (item.title.toString()) {
-                            "Duplicar frame" -> duplicateFrame()
-                            "Adicionar frame" -> addFrame()
-                            "Eliminar frame" -> deleteFrame()
-                        }
-                        refresh()
-                        true
-                    }
-                    menu.show()
-                }
-                true
-            }
             miniFlipbookImages.add(image)
             miniFlipbookBody.addView(cell, LinearLayout.LayoutParams(0, dp(54), 1f).apply {
                 setMargins(dp(2), dp(2), dp(2), dp(2))
             })
         }
+        miniFlipbookBody.isClickable = true
         miniFlipbookBody.setOnTouchListener(object : View.OnTouchListener {
             var downX = 0f
-            var lastStep = 0
+            var startFrame = 0
+            var moved = false
+            var downAt = 0L
             override fun onTouch(v: View, e: MotionEvent): Boolean {
                 val clip = doc.selectedClip ?: return false
                 if (clip.kind != ClipKind.FLIPBOOK) return false
                 when (e.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> { downX = e.x; lastStep = 0; return true }
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = e.x
+                        startFrame = doc.currentFrame
+                        downAt = e.eventTime
+                        moved = false
+                        return true
+                    }
                     MotionEvent.ACTION_MOVE -> {
-                        val step = ((downX - e.x) / dp(28).toFloat()).toInt()
-                        val diff = step - lastStep
-                        if (diff != 0) {
-                            doc.currentFrame = (doc.currentFrame + diff).coerceIn(clip.start, clip.start + clip.duration - 1)
-                            lastStep = step
+                        val delta = downX - e.x
+                        if (kotlin.math.abs(delta) > dp(8)) moved = true
+                        if (moved) {
+                            val step = (delta / dp(28).toFloat()).roundToInt()
+                            doc.currentFrame = (startFrame + step).coerceIn(clip.start, clip.start + clip.duration - 1)
                             refresh()
                         }
                         return true
                     }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> return true
+                    MotionEvent.ACTION_UP -> {
+                        if (!moved && e.eventTime - downAt > 500L) {
+                            val menu = PopupMenu(this@DreamsStudioActivity, miniFlipbookBody)
+                            menu.menu.add("Duplicar frame")
+                            menu.menu.add("Adicionar frame")
+                            menu.menu.add("Eliminar frame")
+                            menu.setOnMenuItemClickListener { item ->
+                                when (item.title.toString()) {
+                                    "Duplicar frame" -> duplicateFrame()
+                                    "Adicionar frame" -> addFrame()
+                                    "Eliminar frame" -> deleteFrame()
+                                }
+                                refresh()
+                                true
+                            }
+                            menu.show()
+                        } else if (!moved) {
+                            val selected = (e.x / max(1f, miniFlipbookBody.width.toFloat()) * 3f).toInt().coerceIn(0, 2)
+                            doc.currentFrame = (startFrame + selected - 1).coerceIn(clip.start, clip.start + clip.duration - 1)
+                            refresh()
+                        }
+                        return true
+                    }
+                    MotionEvent.ACTION_CANCEL -> return true
                 }
                 return false
             }
@@ -720,6 +726,13 @@ class DreamsStudioActivity : Activity() {
         val sh = stage.height
         val side = miniFlipbookDockEdge == StudioDockEdge.LEFT || miniFlipbookDockEdge == StudioDockEdge.RIGHT
         miniFlipbookBody.orientation = if (side) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        for (i in 0 until miniFlipbookBody.childCount) {
+            miniFlipbookBody.getChildAt(i).layoutParams = if (side) {
+                LinearLayout.LayoutParams(-1, 0, 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
+            } else {
+                LinearLayout.LayoutParams(0, dp(54), 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
+            }
+        }
         val w = if (side) (sw * 0.38f).roundToInt().coerceIn(dp(150), max(dp(150), sw - dp(12)))
             else min(dp(340), (sw * 0.78f).roundToInt())
         val h = if (side) min(sh - dp(12), dp(250)) else dp(116)
@@ -1566,8 +1579,23 @@ private class StudioTimeline(ctx: Context, private val doc: StudioDocument, priv
     private val labelWidth get() = dp(88)
     private val rulerHeight get() = dp(25)
     private val rowHeight get() = dp(52)
-    private val frameWidth get() = dp(28)
+    private var frameScale = 1f
+    private val frameWidth get() = dp((28f * frameScale).roundToInt().coerceAtLeast(8))
     private var downTime = 0L
+    private var downX = 0f
+    private var downY = 0f
+    private var moved = false
+    private var pinchStartSpan = 1f
+    private var pinchStartScale = 1f
+    private var lastTapTime = 0L
+
+    private fun updateTimelineSize() {
+        val contentWidth = labelWidth + doc.duration * frameWidth
+        val contentHeight = rulerHeight + doc.tracks.size * rowHeight
+        layoutParams = FrameLayout.LayoutParams(contentWidth, contentHeight)
+        requestLayout()
+        invalidate()
+    }
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas); canvas.drawColor(Color.rgb(29, 30, 31))
         p.style = Paint.Style.FILL; p.color = Color.rgb(42, 43, 44); canvas.drawRect(0f, 0f, width.toFloat(), rulerHeight.toFloat(), p)
@@ -1657,13 +1685,64 @@ private class StudioTimeline(ctx: Context, private val doc: StudioDocument, priv
     }
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { downTime = e.eventTime; return true }
+            MotionEvent.ACTION_DOWN -> {
+                downTime = e.eventTime
+                downX = e.x
+                downY = e.y
+                moved = false
+                return true
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (e.pointerCount >= 2) {
+                    val dx = e.getX(0) - e.getX(1)
+                    val dy = e.getY(0) - e.getY(1)
+                    pinchStartSpan = max(1f, kotlin.math.sqrt(dx * dx + dy * dy))
+                    pinchStartScale = frameScale
+                    moved = true
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    return true
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (e.pointerCount >= 2) {
+                    val dx = e.getX(0) - e.getX(1)
+                    val dy = e.getY(0) - e.getY(1)
+                    val span = max(1f, kotlin.math.sqrt(dx * dx + dy * dy))
+                    val nextScale = (pinchStartScale * span / pinchStartSpan).coerceIn(0.55f, 2.4f)
+                    if (kotlin.math.abs(nextScale - frameScale) > 0.015f) {
+                        frameScale = nextScale
+                        updateTimelineSize()
+                    }
+                    return true
+                }
+                if (kotlin.math.abs(e.x - downX) > dp(7) || kotlin.math.abs(e.y - downY) > dp(7)) {
+                    moved = true
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                }
+                return true
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+                return true
+            }
             MotionEvent.ACTION_UP -> {
+                if (moved) return true
+                if (e.eventTime - lastTapTime < 320L) {
+                    frameScale = (frameScale * 1.22f).coerceAtMost(2.4f)
+                    updateTimelineSize()
+                    lastTapTime = 0L
+                    return true
+                }
+                lastTapTime = e.eventTime
                 val frame = ((e.x - labelWidth) / frameWidth).roundToInt().coerceIn(0, doc.duration - 1)
                 val trackIndex = ((e.y - rulerHeight) / rowHeight).toInt().coerceIn(0, doc.tracks.lastIndex)
                 val track = doc.tracks[trackIndex]
                 val clip = track.clips.lastOrNull { frame >= it.start && frame < it.start + it.duration }
                 if (e.eventTime - downTime > 500 && clip != null) onMultiSelect(clip) else onSelect(trackIndex, clip, frame)
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
                 return true
             }
         }
