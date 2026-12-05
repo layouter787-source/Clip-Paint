@@ -345,14 +345,16 @@ class DreamsStudioActivity : Activity() {
                         if (moved) {
                             val location = IntArray(2)
                             stage.getLocationOnScreen(location)
-                            val x = (event.rawX - location[0]).roundToInt()
                             val y = (event.rawY - location[1]).roundToInt()
                             val edge = dp(34)
+                            val currentLp = timelinePanel.layoutParams as FrameLayout.LayoutParams
+                            val panelWidth = if (currentLp.width > 0) currentLp.width else stage.width
+                            val panelHeight = if (currentLp.height > 0) currentLp.height else dp(timelinePanelHeightDp)
                             timelineDockEdge = when {
-                                x < edge -> StudioDockEdge.LEFT
-                                x > stage.width - edge -> StudioDockEdge.RIGHT
+                                currentLp.leftMargin < edge -> StudioDockEdge.LEFT
+                                currentLp.leftMargin + panelWidth > stage.width - edge -> StudioDockEdge.RIGHT
                                 y < edge -> StudioDockEdge.TOP
-                                y > stage.height - edge -> StudioDockEdge.BOTTOM
+                                y > stage.height - edge || currentLp.topMargin + panelHeight > stage.height - edge -> StudioDockEdge.BOTTOM
                                 else -> StudioDockEdge.FREE
                             }
                             timelineFreeX = timelineFreeX.coerceIn(0, max(0, stage.width - dp(220)))
@@ -1212,10 +1214,9 @@ class DreamsStudioActivity : Activity() {
         }
         if (::timeline.isInitialized) {
             if (timelineLayoutDuration != doc.duration || timelineLayoutTrackCount != doc.tracks.size) {
-                val contentHeight = max(112, 25 + doc.tracks.size * 52)
-                val contentWidth = max(116, 88 + doc.duration * 28)
-                timelineScroll.layoutParams = FrameLayout.LayoutParams(-1, dp(contentHeight))
-                timeline.layoutParams = FrameLayout.LayoutParams(dp(contentWidth), dp(contentHeight))
+                val contentHeight = dp(max(112, 25 + doc.tracks.size * 52))
+                timelineScroll.layoutParams = FrameLayout.LayoutParams(-1, contentHeight)
+                timeline.resizeForContent()
                 timelineLayoutDuration = doc.duration
                 timelineLayoutTrackCount = doc.tracks.size
             }
@@ -1589,7 +1590,7 @@ private class StudioTimeline(ctx: Context, private val doc: StudioDocument, priv
     private var pinchStartScale = 1f
     private var lastTapTime = 0L
 
-    private fun updateTimelineSize() {
+    fun resizeForContent() {
         val contentWidth = labelWidth + doc.duration * frameWidth
         val contentHeight = rulerHeight + doc.tracks.size * rowHeight
         layoutParams = FrameLayout.LayoutParams(contentWidth, contentHeight)
@@ -1711,7 +1712,7 @@ private class StudioTimeline(ctx: Context, private val doc: StudioDocument, priv
                     val nextScale = (pinchStartScale * span / pinchStartSpan).coerceIn(0.55f, 2.4f)
                     if (kotlin.math.abs(nextScale - frameScale) > 0.015f) {
                         frameScale = nextScale
-                        updateTimelineSize()
+                        resizeForContent()
                     }
                     return true
                 }
@@ -1729,7 +1730,7 @@ private class StudioTimeline(ctx: Context, private val doc: StudioDocument, priv
                 if (moved) return true
                 if (e.eventTime - lastTapTime < 320L) {
                     frameScale = (frameScale * 1.22f).coerceAtMost(2.4f)
-                    updateTimelineSize()
+                    resizeForContent()
                     lastTapTime = 0L
                     return true
                 }
