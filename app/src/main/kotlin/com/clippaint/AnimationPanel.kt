@@ -29,6 +29,8 @@ class AnimationPanel(
     private var lastState = IntArray(0)
     private var cellWidthDp = 38
     private var syncingScroll = false
+    private var panelHeightPx = dp(360f)
+    private lateinit var rulerStrip: HorizontalScrollView
 
     private fun actionChip(text: String, description: String, action: () -> Unit): Chip {
         return Chip(context, text, true).apply {
@@ -68,7 +70,7 @@ class AnimationPanel(
             gravity = Gravity.CENTER_VERTICAL
             for (frame in 0 until count) {
                 val cell = TextView(context).apply {
-                    text = if (clickable) (frame + 1).toString() else ""
+                    text = if (clickable || frame % 5 == 0) (frame + 1).toString() else ""
                     gravity = Gravity.CENTER
                     textSize = 10.5f
                     setTextColor(if (frame == currentFrame) Color.WHITE else T.DIM)
@@ -114,12 +116,12 @@ class AnimationPanel(
                     when (event.actionMasked) {
                         MotionEvent.ACTION_DOWN -> {
                             downY = event.rawY
-                            startHeight = height.takeIf { it > 0 } ?: dp(360f)
+                            startHeight = panelHeightPx
                             return true
                         }
                         MotionEvent.ACTION_MOVE -> {
                             val delta = (downY - event.rawY).toInt()
-                            onResize(startHeight + delta)
+                            panelHeightPx = (startHeight + delta).coerceAtLeast(dp(200f))\n                            onResize(panelHeightPx)
                             return true
                         }
                         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> return true
@@ -187,7 +189,7 @@ class AnimationPanel(
             gravity = Gravity.CENTER_VERTICAL
             val title = label(context, "FRAME", 10f, T.DIM, true)
             addView(title, lp(dp(78f), dp(34f)))
-            addView(makeStrip(frameCells(1, -1, false)), lp(0, dp(34f)).apply { weight = 1f })
+            rulerStrip = makeStrip(frameCells(1, -1, false))\n            addView(rulerStrip, lp(0, dp(34f)).apply { weight = 1f })
         }
         addView(ruler, lp(MATCH, dp(36f)))
 
