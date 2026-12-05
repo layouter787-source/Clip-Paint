@@ -442,7 +442,12 @@ class DreamsStudioActivity : Activity() {
             })
         }
         timelineHead.addView(resizeCorner, lp(26, 34))
-        timelinePanel.addView(timelineHead, LinearLayout.LayoutParams(-1, dp(36)))
+        val timelineHeadScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(timelineHead, FrameLayout.LayoutParams(WRAP, MATCH))
+        }
+        timelinePanel.addView(timelineHeadScroll, LinearLayout.LayoutParams(-1, dp(36)))
 
         timelineScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = true
@@ -810,7 +815,13 @@ class DreamsStudioActivity : Activity() {
         val options = arrayOf("Flipbook (quadro a quadro)", "Desenho", "Texto", "Faixa")
         AlertDialog.Builder(this).setTitle("Adicionar conteúdo").setItems(options) { _, which ->
             when (which) {
-                0 -> { doc.addClip(ClipKind.FLIPBOOK); tool = StudioTool.DRAW }
+                0 -> {
+                    doc.addClip(ClipKind.FLIPBOOK)
+                    tool = StudioTool.DRAW
+                    miniFlipbookVisible = true
+                    miniFlipbookPanel.visibility = View.VISIBLE
+                    updateMiniFlipbookLayout()
+                }
                 1 -> { doc.addClip(ClipKind.DRAWING); tool = StudioTool.DRAW }
                 2 -> addTextClip()
                 3 -> doc.addTrack()
