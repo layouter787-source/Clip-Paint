@@ -139,9 +139,20 @@ class EditorActivity : Activity() {
         }
         flipbookPanel = FlipbookPanel(this, { tick() }, {
             showTimeline()
-        }) { mini ->
+        }, { mini ->
             flipbookMini = mini
+            panelHost.translationX = 0f
+            panelHost.translationY = 0f
             applyLayout()
+        }) { dx, dy ->
+            if (flipbookMini && panelHost.visibility == View.VISIBLE && root.width > 0 && root.height > 0) {
+                val minX = -panelHost.left.toFloat()
+                val maxX = (root.width - panelHost.right).toFloat()
+                val minY = -panelHost.top.toFloat()
+                val maxY = (root.height - panelHost.bottom).toFloat()
+                panelHost.translationX = (panelHost.translationX + dx).coerceIn(minX, maxX)
+                panelHost.translationY = (panelHost.translationY + dy).coerceIn(minY, maxY)
+            }
         }
         panelHost.addView(toolPanel, FrameLayout.LayoutParams(MATCH, MATCH))
         panelHost.addView(layersPanel, FrameLayout.LayoutParams(MATCH, MATCH))
