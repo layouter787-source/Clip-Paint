@@ -32,13 +32,15 @@ class TimelineFrameStrip(
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var downX = 0f
     private var didLongPress = false
-    private var lastScrubFrame = -1
+    private var scrubStartFrame = 0
+    private var scrubDistancePx = 0f
 
     private val gesture = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent): Boolean {
             downX = e.x
             didLongPress = false
-            lastScrubFrame = frameAt(e.x)
+            scrubStartFrame = selectedFrame.coerceAtLeast(0)
+            scrubDistancePx = 0f
             return true
         }
 
@@ -60,11 +62,11 @@ class TimelineFrameStrip(
             e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float
         ): Boolean {
             if (scrubOnSwipe) {
-                val frame = frameAt(e2.x).coerceIn(0, frames - 1)
-                if (frame != lastScrubFrame) {
-                    lastScrubFrame = frame
-                    onSelect(frame)
-                }
+                // Procreate-style one-finger scrub: a left swipe advances time.
+                scrubDistancePx += distanceX
+                val deltaFrames = (scrubDistancePx / cellWidth).toInt()
+                val frame = (scrubStartFrame + deltaFrames).coerceIn(0, frames - 1)
+                if (frame != selectedFrame) onSelect(frame)
             }
             return true
         }
