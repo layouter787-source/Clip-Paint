@@ -496,7 +496,7 @@ class DreamsStudioActivity : Activity() {
         StudioMode.values().forEach { m ->
             val icon = when (m) {
                 StudioMode.COMPOSE -> R.drawable.ic_brush
-                StudioMode.PERFORM -> R.drawable.ic_finger
+                StudioMode.PERFORM -> android.R.drawable.ic_media_play
                 StudioMode.KEYFRAME -> R.drawable.ic_star
             }
             val b = iconBtn(icon, "Modo ${m.title}") {
