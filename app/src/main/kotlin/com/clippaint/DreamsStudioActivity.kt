@@ -506,6 +506,12 @@ class DreamsStudioActivity : Activity() {
         timelineHead.addView(iconBtn(R.drawable.ic_plus, "Criar e gerir frames") {
             showTimelineMenu()
         }, lp(36, 34))
+        val timelineHeadScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(timelineHead, FrameLayout.LayoutParams(WRAP, MATCH))
+        }
         timelinePanel.addView(timelineHeadScroll, LinearLayout.LayoutParams(-1, dp(36)))
 
         timelineScroll = HorizontalScrollView(this).apply {
