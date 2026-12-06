@@ -110,7 +110,7 @@ internal class AnimationFrameSequence(
         if (clipId <= 0L) return
         val slots = sheets.getOrPut(clipId) { mutableListOf() }
         val wanted = duration.coerceIn(0, 2000)
-        while (slots.size < wanted) slots.add(Slot(nextId++))
+        while (slots.size < wanted) slots.add(Slot(nextId++, null, true))
         while (slots.size > wanted) slots.removeAt(slots.lastIndex)
     }
 
@@ -124,7 +124,16 @@ internal class AnimationFrameSequence(
         }
         val slots = mutableListOf<Slot>()
         val oldFramesDirectory = File(projectDirectory, "animation/frames")
-        repeat(duration.coerceIn(1, 2000)) { index ->
+        val requestedDuration = duration.coerceIn(1, 2000)
+        // Only import legacy frames that really exist. Old projects could have
+        // 24 pre-created timeline positions even when only the first cel was saved.
+        var importedCount = 1
+        for (index in 1 until requestedDuration) {
+            if (File(oldFramesDirectory, "frame_%04d.cpd".format(index + 1)).isFile) {
+                importedCount = index + 1
+            }
+        }
+        repeat(importedCount) { index ->
             val candidate = if (index == 0) {
                 baseProjectFile
             } else {
