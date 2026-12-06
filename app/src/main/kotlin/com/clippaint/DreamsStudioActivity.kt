@@ -534,6 +534,31 @@ class DreamsStudioActivity : Activity() {
         }, { clip ->
             if (doc.selectedIds.contains(clip.id)) doc.selectedIds.remove(clip.id) else doc.selectedIds.add(clip.id)
             refresh()
+        }, { trackIndex, action ->
+            val track = doc.tracks.getOrNull(trackIndex) ?: return@StudioTimeline
+            when (action) {
+                0 -> {
+                    if (!saveNativeFrame()) {
+                        toast("Não foi possível guardar o desenho atual.")
+                        return@StudioTimeline
+                    }
+                    doc.selectedTrack = trackIndex
+                    val clip = track.clips.lastOrNull {
+                        doc.currentFrame in it.start until (it.start + it.duration)
+                    }
+                    doc.selectedClipId = clip?.id ?: -1L
+                }
+                1 -> {
+                    if (!saveNativeFrame()) {
+                        toast("Não foi possível guardar o desenho atual.")
+                        return@StudioTimeline
+                    }
+                    track.visible = !track.visible
+                }
+                2 -> track.locked = !track.locked
+            }
+            commitStudioHistory()
+            refresh()
         }, { clipId, localFrame -> thumbnailForFrame(clipId, localFrame) })
         timelineScroll.addView(timeline)
 
@@ -1571,7 +1596,16 @@ class DreamsStudioActivity : Activity() {
     }
 
     private fun handlePoseGesture(ev: MotionEvent): Boolean {
-        if (mode == StudioMode.COMPOSE) return false
+        if (mode == StudioMode.COMPOSE) {
+            val track = doc.tracks.getOrNull(doc.selectedTrack)
+            if (track != null && (track.locked || !track.visible)) {
+                if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                    toast(if (track.locked) "Faixa bloqueada" else "Faixa oculta")
+                }
+                return true
+            }
+            return false
+        }
 
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
