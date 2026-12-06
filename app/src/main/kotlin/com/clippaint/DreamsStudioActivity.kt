@@ -242,6 +242,7 @@ class DreamsStudioActivity : Activity() {
         }
         drawingCanvas = CanvasView(this).apply {
             onTouchStart = { if (playing) togglePlayback() }
+            onTouchUpdate = { if (::onionOverlay.isInitialized) onionOverlay.invalidate() }
             animationTouchInterceptor = { event -> handlePoseGesture(event) }
             setBackgroundColor(Color.TRANSPARENT)
         }
@@ -1173,6 +1174,15 @@ class DreamsStudioActivity : Activity() {
 
         invalidatePreviewsFor(target)
         frameSequence.markSaved(nativeFrame, target)
+        // Persist the stable frame-slot reference immediately; otherwise a process kill can orphan this cel.
+        val metadataFile = File(File(sourceProject.dir(this), "animation"), "clip_paint_studio.json")
+        metadataFile.parentFile?.mkdirs()
+        val metadataSaved = runCatching {
+            Native.studioSaveProject(metadataFile.absolutePath, studioSnapshot())
+        }.getOrDefault(false)
+        if (!metadataSaved) {
+            toast("O desenho foi salvo, mas a sequência de frames não pôde ser atualizada.")
+        }
         nativeFrameRevision = runCatching { Native.docContentRevision() }.getOrDefault(currentRevision)
         loadedNativeFramePath = path
 
@@ -1244,7 +1254,7 @@ class DreamsStudioActivity : Activity() {
             val source = frameSequence.sourceFile(frame) ?: return
             val sourcePath = source.absolutePath
             if (!source.isFile || !seen.add(sourcePath)) return
-            val bitmap = previewBitmap(source, 1024, false) ?: return
+            val bitmap = previewBitmap(source, 768, false) ?: return
             layers.add(OnionSkinOverlayView.Layer(bitmap, tint, alpha.coerceIn(0f, 0.8f)))
         }
 
