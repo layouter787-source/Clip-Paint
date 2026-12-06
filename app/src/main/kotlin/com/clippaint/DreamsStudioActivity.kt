@@ -150,6 +150,7 @@ class DreamsStudioActivity : Activity() {
     private lateinit var timelineScroll: HorizontalScrollView
     private lateinit var timelineVerticalScroll: ScrollView
     private lateinit var timelinePanel: LinearLayout
+    private lateinit var timelineHead: LinearLayout
     private var timelinePanelHeightDp = 112
     private lateinit var status: TextView
     private lateinit var playbackButton: ImageButton
@@ -209,6 +210,11 @@ class DreamsStudioActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        timelineDockEdge = runCatching {
+            StudioDockEdge.valueOf(savedInstanceState?.getString("timelineDockEdge") ?: "BOTTOM")
+        }.getOrDefault(StudioDockEdge.BOTTOM)
+        timelineFreeX = savedInstanceState?.getInt("timelineFreeX") ?: 0
+        timelineFreeY = savedInstanceState?.getInt("timelineFreeY") ?: 0
         val projectId = intent.getStringExtra("id")
         sourceProject = projectId?.let { ProjectStore.load(this, it) } ?: run { finish(); return }
         frameSequence = AnimationFrameSequence(sourceProject.dir(this), sourceProject.cpd(this))
@@ -378,21 +384,43 @@ class DreamsStudioActivity : Activity() {
         // over the canvas and never docks vertically at the side of the screen.
         timelinePanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = bg(Color.rgb(22, 23, 24), 0)
+            background = bg(Color.rgb(22, 23, 24), 10)
+            elevation = dp(14).toFloat()
+            clipChildren = false
             setPadding(dp(6), dp(3), dp(6), dp(4))
         }
 
-        val timelineHead = LinearLayout(this).apply {
+        timelineHead = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(2), 0, dp(2), 0)
         }
+        val timelineMetaRow = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val timelineDragHandle = TextView(this).apply {
+            text = "⠿"
+            textSize = 18f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(190, 193, 195))
+            contentDescription = "Arrastar a timeline. Solta junto a uma borda para encaixar."
+            background = ripple(bg(Color.TRANSPARENT, 8), 0x33FFFFFF)
+        }
+        timelineMetaRow.addView(timelineDragHandle, lp(28, 32))
         status = label("", 9f, Color.rgb(205, 208, 210), true).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), 0, dp(5), 0)
             maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
         }
-        timelineHead.addView(status, LinearLayout.LayoutParams(0, dp(32), 1f))
-        timelineHead.addView(iconBtn(R.drawable.ic_gms_skip_previous, "Quadro anterior", 32, 32) {
+        timelineMetaRow.addView(status, LinearLayout.LayoutParams(0, dp(32), 1f))
+
+        val timelineActions = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+        }
+        timelineActions.addView(iconBtn(R.drawable.ic_gms_skip_previous, "Quadro anterior", 32, 32) {
             doc.currentFrame = (doc.currentFrame - 1).coerceAtLeast(0)
             refresh()
         }, lp(32, 32))
@@ -400,8 +428,8 @@ class DreamsStudioActivity : Activity() {
             if (playing) R.drawable.ic_gms_pause else R.drawable.ic_gms_play_arrow,
             "Reproduzir", 34, 32
         ) { togglePlayback() }
-        timelineHead.addView(playbackButton, lp(34, 32))
-        timelineHead.addView(iconBtn(R.drawable.ic_gms_skip_next, "Próximo quadro", 32, 32) {
+        timelineActions.addView(playbackButton, lp(34, 32))
+        timelineActions.addView(iconBtn(R.drawable.ic_gms_skip_next, "Próximo quadro", 32, 32) {
             doc.currentFrame = (doc.currentFrame + 1).coerceAtMost(doc.duration - 1)
             refresh()
         }, lp(32, 32))
@@ -414,14 +442,23 @@ class DreamsStudioActivity : Activity() {
             commitStudioHistory()
             refresh()
         }
-        timelineHead.addView(onionButton, lp(32, 32))
-        timelineHead.addView(iconBtn(R.drawable.ic_gms_add, "Adicionar quadro vazio", 32, 32) {
+        timelineActions.addView(onionButton, lp(32, 32))
+        timelineActions.addView(iconBtn(R.drawable.ic_gms_add, "Adicionar quadro vazio", 32, 32) {
             addFrame()
         }, lp(32, 32))
-        timelineHead.addView(iconBtn(R.drawable.ic_gms_more_vert, "Mais opções da timeline", 32, 32) {
+        timelineActions.addView(iconBtn(R.drawable.ic_gms_more_vert, "Mais opções da timeline", 32, 32) {
             showTimelineMenu()
         }, lp(32, 32))
+        val timelineActionsScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(timelineActions, FrameLayout.LayoutParams(WRAP, MATCH))
+        }
+        timelineHead.addView(timelineMetaRow, LinearLayout.LayoutParams(0, dp(34), 1f))
+        timelineHead.addView(timelineActionsScroll, LinearLayout.LayoutParams(dp(204), dp(34)))
         timelinePanel.addView(timelineHead, LinearLayout.LayoutParams(-1, dp(34)))
+        installTimelineDragHandle(timelineDragHandle)
 
         timelineScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = true
@@ -480,7 +517,13 @@ class DreamsStudioActivity : Activity() {
             addView(timelineScroll, FrameLayout.LayoutParams(-1, dp(max(64, 18 + doc.tracks.size * 48))))
         }
         timelinePanel.addView(timelineVerticalScroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(timelinePanel, LinearLayout.LayoutParams(-1, dp(timelinePanelHeightDp)))
+        stage.addView(timelinePanel, FrameLayout.LayoutParams(-1, dp(timelinePanelHeightDp), Gravity.BOTTOM))
+        stage.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
+                updateTimelinePanelLayout()
+            }
+        }
+        stage.post { updateTimelinePanelLayout() }
 
         // A pré-visualização flutuante antiga foi retirada. A timeline é a
         // única área que representa os quadros do Flipbook.
@@ -495,32 +538,58 @@ class DreamsStudioActivity : Activity() {
         if (!::stage.isInitialized || !::timelinePanel.isInitialized || stage.width <= 0 || stage.height <= 0) return
         val sw = stage.width
         val sh = stage.height
-        val sideWidth = (sw * 0.43f).roundToInt().coerceIn(dp(210), max(dp(210), sw - dp(12)))
-        val horizontalHeight = dp(timelinePanelHeightDp).coerceIn(dp(112), (sh * 0.72f).roundToInt().coerceAtLeast(dp(112)))
+        val sideDock = timelineDockEdge == StudioDockEdge.LEFT || timelineDockEdge == StudioDockEdge.RIGHT
+        val sideMax = max(dp(140), min(dp(260), sw - dp(12)))
+        val sideMin = min(dp(168), sideMax)
+        val sideWidth = (sw * 0.42f).roundToInt().coerceIn(sideMin, sideMax)
+        val horizontalHeight = dp(timelinePanelHeightDp).coerceAtMost(max(dp(88), sh - dp(12)))
         val params = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.LEFT)
+
+        if (::timelineHead.isInitialized && timelineHead.childCount >= 2) {
+            timelineHead.orientation = if (sideDock) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            val meta = timelineHead.getChildAt(0)
+            val actions = timelineHead.getChildAt(1)
+            meta.layoutParams = if (sideDock) {
+                LinearLayout.LayoutParams(-1, dp(32))
+            } else {
+                LinearLayout.LayoutParams(0, dp(34), 1f)
+            }
+            actions.layoutParams = if (sideDock) {
+                LinearLayout.LayoutParams(-1, dp(34))
+            } else {
+                LinearLayout.LayoutParams(dp(204), dp(34))
+            }
+        }
+
         when (timelineDockEdge) {
             StudioDockEdge.LEFT -> {
-                params.width = sideWidth; params.height = sh - dp(12)
-                params.leftMargin = dp(6); params.topMargin = dp(6)
+                params.width = sideWidth
+                params.height = sh - dp(12)
+                params.leftMargin = dp(6)
+                params.topMargin = dp(6)
             }
             StudioDockEdge.RIGHT -> {
-                params.width = sideWidth; params.height = sh - dp(12)
-                params.leftMargin = sw - sideWidth - dp(6); params.topMargin = dp(6)
+                params.width = sideWidth
+                params.height = sh - dp(12)
+                params.leftMargin = sw - sideWidth - dp(6)
+                params.topMargin = dp(6)
             }
             StudioDockEdge.TOP -> {
-                params.width = sw - dp(12); params.height = horizontalHeight
-                params.leftMargin = dp(6); params.topMargin = dp(6)
+                params.width = sw - dp(12)
+                params.height = horizontalHeight
+                params.leftMargin = dp(6)
+                params.topMargin = dp(6)
             }
             StudioDockEdge.BOTTOM -> {
-                // Compact floating animation desk, centered at the bottom.
-                params.width = (sw * 0.70f).roundToInt().coerceIn(dp(320), min(sw - dp(16), dp(820)))
+                params.width = sw - dp(12)
                 params.height = horizontalHeight
-                params.leftMargin = (sw - params.width) / 2
-                params.topMargin = sh - horizontalHeight - dp(8)
+                params.leftMargin = dp(6)
+                params.topMargin = sh - horizontalHeight - dp(6)
             }
             StudioDockEdge.FREE -> {
-                val freeWidth = (sw * 0.70f).roundToInt().coerceIn(dp(300), max(dp(300), sw - dp(12)))
-                params.width = freeWidth; params.height = horizontalHeight
+                val freeWidth = (sw * 0.72f).roundToInt().coerceIn(min(dp(240), sw - dp(12)), max(dp(240), sw - dp(12)))
+                params.width = freeWidth
+                params.height = horizontalHeight
                 params.leftMargin = timelineFreeX.coerceIn(0, max(0, sw - freeWidth))
                 params.topMargin = timelineFreeY.coerceIn(0, max(0, sh - horizontalHeight))
             }
@@ -528,6 +597,71 @@ class DreamsStudioActivity : Activity() {
         timelinePanel.layoutParams = params
         timelinePanel.requestLayout()
     }
+
+    private fun installTimelineDragHandle(handle: View) {
+        handle.setOnTouchListener(object : View.OnTouchListener {
+            private var downX = 0f
+            private var downY = 0f
+            private var startLeft = 0
+            private var startTop = 0
+            private var moved = false
+            override fun onTouch(view: View, event: MotionEvent): Boolean {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = event.rawX
+                        downY = event.rawY
+                        val params = timelinePanel.layoutParams as? FrameLayout.LayoutParams
+                        startLeft = params?.leftMargin ?: dp(6)
+                        startTop = params?.topMargin ?: dp(6)
+                        moved = false
+                        view.parent?.requestDisallowInterceptTouchEvent(true)
+                        return true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = (event.rawX - downX).roundToInt()
+                        val dy = (event.rawY - downY).roundToInt()
+                        if (!moved && abs(dx) + abs(dy) > dp(6)) moved = true
+                        if (moved) {
+                            timelineDockEdge = StudioDockEdge.FREE
+                            timelineFreeX = startLeft + dx
+                            timelineFreeY = startTop + dy
+                            updateTimelinePanelLayout()
+                        }
+                        return true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (moved) {
+                            val location = IntArray(2)
+                            stage.getLocationOnScreen(location)
+                            val x = (event.rawX - location[0]).roundToInt()
+                            val y = (event.rawY - location[1]).roundToInt()
+                            val distances = listOf(
+                                Pair(StudioDockEdge.LEFT, x),
+                                Pair(StudioDockEdge.RIGHT, swDistance(stage.width, x)),
+                                Pair(StudioDockEdge.TOP, y),
+                                Pair(StudioDockEdge.BOTTOM, swDistance(stage.height, y))
+                            )
+                            val nearest = distances.minByOrNull { it.second }
+                            timelineDockEdge = if (nearest != null && nearest.second <= dp(44)) nearest.first else StudioDockEdge.FREE
+                            timelineFreeX = startLeft + (event.rawX - downX).roundToInt()
+                            timelineFreeY = startTop + (event.rawY - downY).roundToInt()
+                            updateTimelinePanelLayout()
+                        }
+                        view.parent?.requestDisallowInterceptTouchEvent(false)
+                        return true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        view.parent?.requestDisallowInterceptTouchEvent(false)
+                        updateTimelinePanelLayout()
+                        return true
+                    }
+                }
+                return true
+            }
+        })
+    }
+
+    private fun swDistance(size: Int, coordinate: Int): Int = abs(size - coordinate)
 
     private fun buildMiniFlipbookPanel() {
         miniFlipbookPanel = LinearLayout(this).apply {
@@ -2093,6 +2227,13 @@ class DreamsStudioActivity : Activity() {
     private fun lp(w: Int, h: Int) = LinearLayout.LayoutParams(dp(w), dp(h)).apply { setMargins(dp(2), dp(1), dp(2), dp(1)) }
     private fun dp(v: Int) = (v * resources.displayMetrics.density + .5f).toInt()
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("timelineDockEdge", timelineDockEdge.name)
+        outState.putInt("timelineFreeX", timelineFreeX)
+        outState.putInt("timelineFreeY", timelineFreeY)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onPause() {
         if (playing) togglePlayback()
         saveNativeFrame()
