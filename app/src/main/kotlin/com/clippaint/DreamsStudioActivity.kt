@@ -132,9 +132,13 @@ class DreamsStudioActivity : Activity() {
     private var livePreviewBitmap: Bitmap? = null
     private var livePreviewFrame = -1
     private var livePreviewRevision = -1L
+    private var livePreviewClipId = -1L
+    private var livePreviewSourcePath: String? = null
     private var onionFrameMaskBitmap: Bitmap? = null
     private var onionFrameMask = -1
     private var onionFrameMaskRevision = -1L
+    private var onionFrameMaskClipId = -1L
+    private var onionFrameMaskSourcePath: String? = null
     private var timelineLayoutDuration = -1
     private var timelineLayoutTrackCount = -1
     private lateinit var timeline: StudioTimeline
@@ -1173,7 +1177,10 @@ class DreamsStudioActivity : Activity() {
         if (nativeFrame < 0 || nativeFrame != doc.currentFrame) return null
         val revision = runCatching { Native.docContentRevision() }.getOrDefault(-1L)
         if (revision < 0L) return null
+        val clipId = doc.selectedClipId
+        val sourcePath = loadedNativeFramePath
         if (livePreviewFrame == nativeFrame && livePreviewRevision == revision &&
+            livePreviewClipId == clipId && livePreviewSourcePath == sourcePath &&
             livePreviewBitmap != null && !livePreviewBitmap!!.isRecycled) return livePreviewBitmap
 
         val directory = File(sourceProject.dir(this), "animation/previews")
@@ -1186,6 +1193,8 @@ class DreamsStudioActivity : Activity() {
         livePreviewBitmap = decoded
         livePreviewFrame = nativeFrame
         livePreviewRevision = revision
+        livePreviewClipId = clipId
+        livePreviewSourcePath = sourcePath
         return decoded
     }
 
@@ -1278,8 +1287,11 @@ class DreamsStudioActivity : Activity() {
         if (nativeFrame < 0 || nativeFrame != doc.currentFrame) return null
         val revision = runCatching { Native.docContentRevision() }.getOrDefault(-1L)
         if (revision < 0L) return null
+        val clipId = doc.selectedClipId
+        val sourcePath = loadedNativeFramePath
         val cached = onionFrameMaskBitmap
         if (onionFrameMask == nativeFrame && onionFrameMaskRevision == revision &&
+            onionFrameMaskClipId == clipId && onionFrameMaskSourcePath == sourcePath &&
             cached != null && !cached.isRecycled) return cached
 
         val directory = File(sourceProject.dir(this), "animation/previews")
@@ -1297,6 +1309,8 @@ class DreamsStudioActivity : Activity() {
         onionFrameMaskBitmap = decoded
         onionFrameMask = nativeFrame
         onionFrameMaskRevision = revision
+        onionFrameMaskClipId = clipId
+        onionFrameMaskSourcePath = sourcePath
         return decoded
     }
 
