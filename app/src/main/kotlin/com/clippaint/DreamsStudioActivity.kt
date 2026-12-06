@@ -852,15 +852,126 @@ class DreamsStudioActivity : Activity() {
     }
 
     private fun showTimelineMenu() {
-        val choices = arrayOf("FPS: ${doc.fps}", "Onion skin", "Adicionar conteúdo", "Guardar projeto")
+        val choices = arrayOf(
+            "FPS: ${doc.fps}",
+            if (doc.onion) "Desativar Onion Skin" else "Ativar Onion Skin",
+            "Definições de Onion Skin",
+            "Adicionar conteúdo",
+            "Guardar projeto"
+        )
         AlertDialog.Builder(this).setTitle("Timeline").setItems(choices) { _, which ->
             when (which) {
                 0 -> { doc.fps = when (doc.fps) { 8 -> 12; 12 -> 24; else -> 8 }; refresh() }
-                1 -> { doc.onion = !doc.onion; refresh() }
-                2 -> showCreateMenu()
-                3 -> if (save()) toast("Projeto guardado")
+                1 -> { doc.onion = !doc.onion; commitStudioHistory(); refresh() }
+                2 -> showOnionSettings()
+                3 -> showCreateMenu()
+                4 -> if (save()) toast("Projeto guardado")
             }
         }.show()
+    }
+
+    private fun showOnionSettings() {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+        }
+
+        val previousLabel = label("Frames anteriores: ${doc.onionPreviousCount}", 12f, Color.DKGRAY)
+        panel.addView(previousLabel, LinearLayout.LayoutParams(-1, dp(26)))
+        val previousSeek = SeekBar(this).apply {
+            max = 3
+            progress = doc.onionPreviousCount.coerceIn(0, 3)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    previousLabel.text = "Frames anteriores: $progress"
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        panel.addView(previousSeek, LinearLayout.LayoutParams(-1, dp(42)))
+
+        val nextLabel = label("Frames seguintes: ${doc.onionNextCount}", 12f, Color.DKGRAY)
+        panel.addView(nextLabel, LinearLayout.LayoutParams(-1, dp(26)))
+        val nextSeek = SeekBar(this).apply {
+            max = 3
+            progress = doc.onionNextCount.coerceIn(0, 3)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    nextLabel.text = "Frames seguintes: $progress"
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        panel.addView(nextSeek, LinearLayout.LayoutParams(-1, dp(42)))
+
+        val opacityLabel = label("Opacidade: ${(doc.onionOpacity * 100).roundToInt()}%", 12f, Color.DKGRAY)
+        panel.addView(opacityLabel, LinearLayout.LayoutParams(-1, dp(26)))
+        val opacitySeek = SeekBar(this).apply {
+            max = 80
+            progress = (doc.onionOpacity * 100).roundToInt().coerceIn(0, 80)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    opacityLabel.text = "Opacidade: $progress%"
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        panel.addView(opacitySeek, LinearLayout.LayoutParams(-1, dp(42)))
+
+        val palette = intArrayOf(
+            Color.rgb(245, 78, 88), Color.rgb(65, 170, 255),
+            Color.rgb(60, 190, 125), Color.rgb(245, 185, 65), Color.WHITE
+        )
+        var previousColor = doc.onionPreviousColor
+        var nextColor = doc.onionNextColor
+        fun colorName(color: Int): String = when (color) {
+            palette[0] -> "vermelho"
+            palette[1] -> "azul"
+            palette[2] -> "verde"
+            palette[3] -> "amarelo"
+            else -> "branco"
+        }
+        val previousColorButton = TextView(this).apply {
+            text = "Cor anterior: ${colorName(previousColor)}"
+            gravity = Gravity.CENTER_VERTICAL
+            setTextColor(Color.DKGRAY)
+            setOnClickListener {
+                val index = palette.indexOf(previousColor).let { if (it < 0) 0 else it }
+                previousColor = palette[(index + 1) % palette.size]
+                text = "Cor anterior: ${colorName(previousColor)}"
+            }
+        }
+        val nextColorButton = TextView(this).apply {
+            text = "Cor seguinte: ${colorName(nextColor)}"
+            gravity = Gravity.CENTER_VERTICAL
+            setTextColor(Color.DKGRAY)
+            setOnClickListener {
+                val index = palette.indexOf(nextColor).let { if (it < 0) 0 else it }
+                nextColor = palette[(index + 1) % palette.size]
+                text = "Cor seguinte: ${colorName(nextColor)}"
+            }
+        }
+        panel.addView(previousColorButton, LinearLayout.LayoutParams(-1, dp(36)))
+        panel.addView(nextColorButton, LinearLayout.LayoutParams(-1, dp(36)))
+
+        AlertDialog.Builder(this)
+            .setTitle("Onion Skin")
+            .setView(panel)
+            .setPositiveButton("Aplicar") { _, _ ->
+                doc.onionPreviousCount = previousSeek.progress
+                doc.onionNextCount = nextSeek.progress
+                doc.onionOpacity = (opacitySeek.progress / 100f).coerceIn(0f, 0.8f)
+                doc.onionPreviousColor = previousColor
+                doc.onionNextColor = nextColor
+                doc.onion = true
+                commitStudioHistory()
+                refresh()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     private fun showCreateMenu() {
