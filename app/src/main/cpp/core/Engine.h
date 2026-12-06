@@ -31,6 +31,7 @@ public:
     bool saveProject(const std::string& path);
     bool exportPng(const std::string& path);
     bool saveThumbnail(const std::string& path, int maxSize);
+    bool saveActivePreview(const std::string& path, int maxSize, bool withPaper);
 
     void surfaceCreated(ANativeWindow* window);  // assume a posse (ja adquirida)
     void surfaceDestroyed();
