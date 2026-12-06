@@ -4,6 +4,7 @@
         <item name="android:windowBackground">@android:color/black</item>
         <item name="android:colorBackground">#0E1014</item>
         <item name="android:colorAccent">#3B82F6</item>
+        <item name="colorControlNormal">#EEF0F5</item>
         <item name="android:textColorPrimary">#EEF0F5</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
