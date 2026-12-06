@@ -94,8 +94,8 @@ class EditorActivity : Activity() {
         root.addView(canvas, FrameLayout.LayoutParams(MATCH, MATCH))
 
         // barra superior
-        val home = IconButton(this, R.drawable.ic_back, 46f, 24f).tip("Início").click { finish() }
-        val layers = IconButton(this, R.drawable.ic_layers, 46f, 24f).tip("Camadas").click { toggleLayers() }
+        val home = IconButton(this, R.drawable.ic_gms_arrow_back, 46f, 24f).tip("Início").click { finish() }
+        val layers = IconButton(this, R.drawable.ic_gms_layers, 46f, 24f).tip("Camadas").click { toggleLayers() }
         val animation = TextView(this).apply {
             text = "ANIMAÇÃO"
             textSize = 10f
@@ -108,9 +108,9 @@ class EditorActivity : Activity() {
             contentDescription = "Abrir espaço de animação"
         }
         topLeft = pill(home, layers, animation)
-        undoBtn = IconButton(this, R.drawable.ic_undo, 46f, 24f).tip("Desfazer").click { Native.undo() }
-        redoBtn = IconButton(this, R.drawable.ic_redo, 46f, 24f).tip("Refazer").click { Native.redo() }
-        val more = IconButton(this, R.drawable.ic_more, 46f, 24f).tip("Mais opções")
+        undoBtn = IconButton(this, R.drawable.ic_gms_undo, 46f, 24f).tip("Desfazer").click { Native.undo() }
+        redoBtn = IconButton(this, R.drawable.ic_gms_redo, 46f, 24f).tip("Refazer").click { Native.redo() }
+        val more = IconButton(this, R.drawable.ic_gms_more_vert, 46f, 24f).tip("Mais opções")
         more.setOnClickListener { showMenu(more) }
         topRight = pill(undoBtn, redoBtn, more)
         root.addView(topLeft, flp(WRAP, WRAP, Gravity.TOP or Gravity.START))
@@ -143,8 +143,8 @@ class EditorActivity : Activity() {
         swatchWrap.addView(swatch, flp(dp(30f), dp(30f), Gravity.CENTER))
 
         val tools = listOf(
-            Pair(R.drawable.ic_brush, "Pincel"), Pair(R.drawable.ic_eraser, "Borracha"),
-            Pair(R.drawable.ic_bucket, "Tinta"), Pair(R.drawable.ic_lasso, "Seleção")
+            Pair(R.drawable.ic_gms_draw, "Pincel"), Pair(R.drawable.ic_gms_ink_eraser, "Borracha"),
+            Pair(R.drawable.ic_gms_format_color_fill, "Tinta"), Pair(R.drawable.ic_gms_gesture, "Seleção")
         )
         val pillTools = LinearLayout(this)
         pillTools.orientation = LinearLayout.HORIZONTAL
@@ -158,7 +158,7 @@ class EditorActivity : Activity() {
             toolBtns.add(b)
             pillTools.addView(b, lp(dp(56f), dp(56f)).also { it.setMargins(dp(2f), 0, dp(2f), 0) })
         }
-        eyeBtn = IconButton(this, R.drawable.ic_eyedropper, 48f, 26f).tip("Conta-gotas")
+        eyeBtn = IconButton(this, R.drawable.ic_gms_colorize, 48f, 26f).tip("Conta-gotas")
         eyeBtn.setOnClickListener { startEyedropper() }
         val eyeWrap = FrameLayout(this)
         eyeWrap.background = roundBg(T.SURFACE, dp(16f).toFloat())
