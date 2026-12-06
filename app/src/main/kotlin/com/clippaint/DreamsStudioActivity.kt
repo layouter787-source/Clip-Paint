@@ -1445,6 +1445,8 @@ class DreamsStudioActivity : Activity() {
             timeline.invalidate()
         }
         if (::miniFlipbookPanel.isInitialized && miniFlipbookVisible) refreshMiniFlipbook()
+        if (::frameSequence.isInitialized) frameSequence.ensureDuration(doc.duration)
+        if (::onionOverlay.isInitialized) refreshOnionSkin()
         if (::status.isInitialized) status.text =
             "${mode.title}  •  ${doc.currentFrame + 1}/${doc.duration}  •  ${doc.fps} FPS"
         if (::playbackButton.isInitialized) {
@@ -1612,6 +1614,12 @@ class DreamsStudioActivity : Activity() {
             .put("selectedTrack", doc.selectedTrack)
             .put("selectedClipId", doc.selectedClipId)
             .put("onion", doc.onion)
+            .put("onionPreviousCount", doc.onionPreviousCount)
+            .put("onionNextCount", doc.onionNextCount)
+            .put("onionOpacity", doc.onionOpacity.toDouble())
+            .put("onionPreviousColor", doc.onionPreviousColor)
+            .put("onionNextColor", doc.onionNextColor)
+            .put("frameSlots", frameSequence.toJson())
             .put("nextId", doc.nextId)
         val selected = JSONArray()
         doc.selectedIds.forEach { selected.put(it) }
@@ -1667,6 +1675,10 @@ class DreamsStudioActivity : Activity() {
             }
             Native.animationClearAll()
             load()
+            nativeFrame = -1
+            nativeFrameRevision = -1L
+            loadedNativeFramePath = null
+            indexNativeFrameFiles()
             refresh()
         } catch (e: Exception) {
             toast("Não foi possível restaurar o estado: ${e.message}")
@@ -1723,6 +1735,12 @@ class DreamsStudioActivity : Activity() {
             doc.selectedIds.clear()
             doc.nextId = root.optLong("nextId", 2L).coerceAtLeast(2L)
             doc.onion = root.optBoolean("onion", true)
+            doc.onionPreviousCount = root.optInt("onionPreviousCount", 1).coerceIn(0, 3)
+            doc.onionNextCount = root.optInt("onionNextCount", 1).coerceIn(0, 3)
+            doc.onionOpacity = root.optDouble("onionOpacity", 0.32).toFloat().coerceIn(0f, 0.8f)
+            doc.onionPreviousColor = root.optInt("onionPreviousColor", Color.rgb(245, 78, 88))
+            doc.onionNextColor = root.optInt("onionNextColor", Color.rgb(70, 175, 255))
+            frameSequence.restore(root.optJSONArray("frameSlots"))
             doc.tracks.clear()
             val tracks = root.optJSONArray("tracks") ?: JSONArray()
             for (i in 0 until tracks.length()) {
