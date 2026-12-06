@@ -627,14 +627,14 @@ class DreamsStudioActivity : Activity() {
                 }
             })
         }
-        head.addView(handle, LinearLayout.LayoutParams(dp(34), dp(28)))
-        head.addView(label("MINI FLIPBOOK", 10f, Color.WHITE, true),
-            LinearLayout.LayoutParams(0, dp(28), 1f))
+        head.addView(handle, LinearLayout.LayoutParams(dp(28), dp(22)))
+        head.addView(label("FLIPBOOK", 8f, Color.WHITE, true),
+            LinearLayout.LayoutParams(0, dp(22), 1f))
         head.addView(iconBtn(R.drawable.ic_close, "Fechar mini Flipbook") {
             miniFlipbookVisible = false
             miniFlipbookPanel.visibility = View.GONE
-        }, LinearLayout.LayoutParams(dp(28), dp(28)))
-        miniFlipbookPanel.addView(head, LinearLayout.LayoutParams(-1, dp(30)))
+        }, LinearLayout.LayoutParams(dp(22), dp(22)))
+        miniFlipbookPanel.addView(head, LinearLayout.LayoutParams(-1, dp(24)))
 
         miniFlipbookBody = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -654,8 +654,14 @@ class DreamsStudioActivity : Activity() {
                 isFocusable = false
             }
             cell.addView(image, FrameLayout.LayoutParams(-1, -1))
+            val frameLabel = label("—", 8f, Color.WHITE, true).apply {
+                gravity = Gravity.CENTER
+                setBackgroundColor(Color.argb(150, 20, 21, 22))
+            }
+            cell.addView(frameLabel, FrameLayout.LayoutParams(-1, dp(12), Gravity.BOTTOM))
             miniFlipbookImages.add(image)
-            miniFlipbookBody.addView(cell, LinearLayout.LayoutParams(0, dp(54), 1f).apply {
+            miniFlipbookFrameLabels.add(frameLabel)
+            miniFlipbookBody.addView(cell, LinearLayout.LayoutParams(0, dp(42), 1f).apply {
                 setMargins(dp(2), dp(2), dp(2), dp(2))
             })
         }
@@ -734,30 +740,30 @@ class DreamsStudioActivity : Activity() {
             miniLockButton.setImageResource(if (miniScrubLocked) R.drawable.ic_lock else R.drawable.ic_unlock)
             miniLockButton.contentDescription = if (miniScrubLocked) "Desbloquear frame de referência" else "Bloquear frame de referência"
         }
-        actions.addView(miniLockButton, lp(30, 30))
+        actions.addView(miniLockButton, lp(22, 22))
         actions.addView(iconBtn(R.drawable.ic_back, "Desenho anterior") {
             val clip = doc.selectedClip
             if (clip != null && clip.kind == ClipKind.FLIPBOOK)
                 doc.currentFrame = (doc.currentFrame - 1).coerceAtLeast(clip.start)
             refresh()
-        }, lp(30, 30))
+        }, lp(22, 22))
         actions.addView(iconBtn(android.R.drawable.ic_media_play, "Reproduzir ou pausar") {
             togglePlayback()
-        }, lp(30, 30))
-        actions.addView(iconBtn(R.drawable.ic_plus, "Adicionar desenho ao Flipbook") { addFrame() }, lp(30, 30))
+        }, lp(22, 22))
+        actions.addView(iconBtn(R.drawable.ic_plus, "Adicionar desenho ao Flipbook") { addFrame() }, lp(22, 22))
         actions.addView(iconBtn(android.R.drawable.ic_media_next, "Próximo desenho") {
             val clip = doc.selectedClip
             if (clip != null && clip.kind == ClipKind.FLIPBOOK)
                 doc.currentFrame = (doc.currentFrame + 1).coerceAtMost(clip.start + clip.duration - 1)
             refresh()
-        }, lp(30, 30))
+        }, lp(22, 22))
         val actionScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
             addView(actions, FrameLayout.LayoutParams(WRAP, MATCH))
         }
-        miniFlipbookPanel.addView(actionScroll, LinearLayout.LayoutParams(-1, dp(32)))
-        stage.addView(miniFlipbookPanel, FrameLayout.LayoutParams(dp(300), dp(116),
+        miniFlipbookPanel.addView(actionScroll, LinearLayout.LayoutParams(-1, dp(24)))
+        stage.addView(miniFlipbookPanel, FrameLayout.LayoutParams(dp(212), dp(88),
             Gravity.RIGHT or Gravity.CENTER_VERTICAL).apply {
             rightMargin = dp(8)
         })
@@ -774,19 +780,22 @@ class DreamsStudioActivity : Activity() {
             miniFlipbookBody.getChildAt(i).layoutParams = if (side) {
                 LinearLayout.LayoutParams(-1, 0, 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
             } else {
-                LinearLayout.LayoutParams(0, dp(54), 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
+                LinearLayout.LayoutParams(0, dp(42), 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
             }
         }
-        val w = if (side) (sw * 0.38f).roundToInt().coerceIn(dp(150), max(dp(150), sw - dp(12)))
-            else min(dp(340), (sw * 0.78f).roundToInt())
-        val h = if (side) min(sh - dp(12), dp(250)) else dp(116)
+        // Three compact cells with fixed dp dimensions, not a large percentage of the screen.
+        val w = min(if (side) dp(92) else dp(212), max(dp(76), sw - dp(12)))
+        val h = min(if (side) dp(220) else dp(88), max(dp(72), sh - dp(12)))
         val p = FrameLayout.LayoutParams(w, h, Gravity.TOP or Gravity.LEFT)
         when (miniFlipbookDockEdge) {
             StudioDockEdge.LEFT -> { p.leftMargin = dp(6); p.topMargin = (sh - h) / 2 }
             StudioDockEdge.RIGHT -> { p.leftMargin = sw - w - dp(6); p.topMargin = (sh - h) / 2 }
             StudioDockEdge.TOP -> { p.leftMargin = (sw - w) / 2; p.topMargin = dp(6) }
             StudioDockEdge.BOTTOM -> { p.leftMargin = (sw - w) / 2; p.topMargin = sh - h - dp(6) }
-            StudioDockEdge.FREE -> { p.leftMargin = miniFreeX.coerceIn(0, max(0, sw - w)); p.topMargin = miniFreeY.coerceIn(0, max(0, sh - h)) }
+            StudioDockEdge.FREE -> {
+                p.leftMargin = miniFreeX.coerceIn(0, max(0, sw - w))
+                p.topMargin = miniFreeY.coerceIn(0, max(0, sh - h))
+            }
         }
         miniFlipbookPanel.layoutParams = p
     }
@@ -810,14 +819,19 @@ class DreamsStudioActivity : Activity() {
         val clip = doc.selectedClip
         if (clip == null || clip.kind != ClipKind.FLIPBOOK) {
             miniFlipbookImages.forEach { it.setImageDrawable(null) }
+            miniFlipbookFrameLabels.forEach { it.text = "—" }
             return
         }
         val frames = intArrayOf(doc.currentFrame - 1, doc.currentFrame, doc.currentFrame + 1)
         miniFlipbookImages.forEachIndexed { index, image ->
             val frame = frames[index]
-            val thumb = if (frame in clip.start until clip.start + clip.duration) thumbnailForFrame(frame) else null
-            image.setImageBitmap(thumb)
-            image.alpha = if (index == 1) 1f else 0.66f
+            val inClip = frame in clip.start until clip.start + clip.duration
+            image.setImageBitmap(if (inClip) thumbnailForFrame(frame) else null)
+            image.alpha = if (index == 1) 1f else 0.78f
+            miniFlipbookFrameLabels.getOrNull(index)?.text = if (inClip) "${frame + 1}" else "—"
+            miniFlipbookBody.getChildAt(index)?.background = bg(
+                if (index == 1) Color.rgb(78, 83, 88) else Color.rgb(39, 41, 43), 5
+            )
         }
     }
 
