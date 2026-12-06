@@ -228,7 +228,7 @@ class DreamsStudioActivity : Activity() {
             doc.currentFrame = 0
             doc.addClip(ClipKind.FLIPBOOK)
             doc.selectedClip?.duration = doc.duration
-            doc.selectedClip?.let { frameSequence.ensureDuration(it.id, it.duration) }
+            doc.selectedClip?.let { frameSequence.initializeLegacy(it.id, it.duration) }
         }
         indexNativeFrameFiles()
         loadFrameThumbnails()
@@ -1312,7 +1312,7 @@ class DreamsStudioActivity : Activity() {
     }
 
     private fun indexNativeFrameFiles() {
-        // Only the first selected raster content may inherit the legacy base CPD file.
+        // Import legacy CPD files before empty sheets are created for other clips.
         doc.selectedClip?.let { clip ->
             frameSequence.initializeLegacy(clip.id, clip.duration)
         }
@@ -1510,7 +1510,8 @@ class DreamsStudioActivity : Activity() {
     }
 
     private fun currentFrameAlphaMask(): Bitmap? {
-        if (nativeFrame < 0 || nativeFrame != doc.currentFrame) return null
+        if (nativeFrame < 0 || nativeFrame != doc.currentFrame ||
+            nativeFrameClipId != (doc.selectedClip?.id ?: -1L)) return null
         val revision = runCatching { Native.docContentRevision() }.getOrDefault(-1L)
         if (revision < 0L) return null
         val clipId = nativeFrameClipId
@@ -1751,7 +1752,17 @@ class DreamsStudioActivity : Activity() {
     }
 
     private fun refresh() {
-        if (::drawingCanvas.isInitialized && nativeFrame != doc.currentFrame) openNativeFrame(doc.currentFrame)
+        val selectedClip = doc.selectedClip
+        val expectedClipId = selectedClip?.id ?: -1L
+        val expectedLocalFrame = selectedClip?.takeIf {
+            doc.currentFrame in it.start until (it.start + it.duration)
+        }?.let { doc.localFrame(it) } ?: -1
+        if (::drawingCanvas.isInitialized &&
+            (nativeFrame != doc.currentFrame ||
+                nativeFrameClipId != expectedClipId ||
+                nativeFrameLocalFrame != expectedLocalFrame)) {
+            openNativeFrame(doc.currentFrame)
+        }
         syncNativeAnimationPose()
         if (::meshOverlay.isInitialized) {
             if (playing) {
