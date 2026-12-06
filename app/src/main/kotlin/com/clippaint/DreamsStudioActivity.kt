@@ -2120,7 +2120,7 @@ class DreamsStudioActivity : Activity() {
     }
 }
 
-private class StudioTimeline(ctx: Context, private val doc: StudioDocument, private val onSelect: (Int, StudioClip?, Int) -> Unit, private val onMultiSelect: (StudioClip) -> Unit, private val thumbnailForFrame: (Int) -> Bitmap?) : View(ctx) {
+private class StudioTimeline(ctx: Context, private val doc: StudioDocument, private val onSelect: (Int, StudioClip?, Int) -> Unit, private val onMultiSelect: (StudioClip) -> Unit, private val thumbnailForFrame: (Long, Int) -> Bitmap?) : View(ctx) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val labelWidth get() = dp(76)
     private val rulerHeight get() = dp(20)
@@ -2182,7 +2182,7 @@ private class StudioTimeline(ctx: Context, private val doc: StudioDocument, priv
                     val isCurrent = clip.id == doc.selectedClipId && local == doc.currentFrame - clip.start
                     p.color = if (isCurrent) Color.rgb(244, 244, 242) else Color.rgb(220, 222, 222)
                     canvas.drawRoundRect(tile, dp(3).toFloat(), dp(3).toFloat(), p)
-                    val preview = thumbnailForFrame(clip.start + local)
+                    val preview = thumbnailForFrame(clip.id, local)
                     if (preview != null && !preview.isRecycled) {
                         canvas.save()
                         canvas.clipRect(tile)
