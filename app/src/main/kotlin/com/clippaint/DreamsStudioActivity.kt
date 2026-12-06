@@ -1239,18 +1239,23 @@ class DreamsStudioActivity : Activity() {
 
     private fun refreshOnionSkin() {
         if (!::onionOverlay.isInitialized) return
-        if (!doc.onion || playing || !::frameSequence.isInitialized) {
+        val clip = doc.selectedClip
+        if (!doc.onion || playing || !::frameSequence.isInitialized ||
+            clip == null || clip.kind != ClipKind.FLIPBOOK ||
+            doc.currentFrame !in clip.start until (clip.start + clip.duration)) {
             onionOverlay.setLayers(emptyList())
             return
         }
 
+        val clipStart = clip.start
+        val clipEnd = clip.start + clip.duration
         val currentPath = frameSequence.sourceFile(doc.currentFrame)?.absolutePath
         val seen = mutableSetOf<String>()
         if (currentPath != null) seen.add(currentPath)
         val layers = mutableListOf<OnionSkinOverlayView.Layer>()
 
         fun appendFrame(frame: Int, tint: Int, alpha: Float) {
-            if (frame !in 0 until doc.duration) return
+            if (frame !in clipStart until clipEnd || frame !in 0 until doc.duration) return
             val source = frameSequence.sourceFile(frame) ?: return
             val sourcePath = source.absolutePath
             if (!source.isFile || !seen.add(sourcePath)) return
