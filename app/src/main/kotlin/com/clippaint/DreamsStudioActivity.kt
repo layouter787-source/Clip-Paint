@@ -282,28 +282,6 @@ class DreamsStudioActivity : Activity() {
             setBackgroundColor(Color.rgb(30, 31, 32))
             clipChildren = false
         }
-        stage.setOnDragListener { _, event ->
-            when (event.action) {
-                android.view.DragEvent.ACTION_DRAG_STARTED ->
-                    event.clipDescription?.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) == true
-                android.view.DragEvent.ACTION_DRAG_ENTERED,
-                android.view.DragEvent.ACTION_DRAG_LOCATION,
-                android.view.DragEvent.ACTION_DRAG_EXITED -> true
-                android.view.DragEvent.ACTION_DROP -> {
-                    val filled = runCatching { Native.colorDrop(event.x, event.y) }.getOrDefault(false)
-                    if (filled) {
-                        livePreviewRevision = -1L
-                        onionFrameMaskRevision = -1L
-                        refresh()
-                    } else {
-                        toast("Não foi possível preencher esta área. Verifica se o contorno está fechado e a camada desbloqueada.")
-                    }
-                    true
-                }
-                android.view.DragEvent.ACTION_DRAG_ENDED -> true
-                else -> false
-            }
-        }
         drawingCanvas = CanvasView(this).apply {
             onTouchStart = { if (playing) togglePlayback() }
             onTouchUpdate = { event ->
@@ -360,25 +338,108 @@ class DreamsStudioActivity : Activity() {
             { showBrushPicker(StudioTool.ERASE) })
         meshButton = addTool(R.drawable.ic_gms_grid_view, "Malha", meshVisible, { showMeshMenu() })
 
+        val colorDropPreview = View(this).apply {
+            visibility = View.GONE
+            isClickable = false
+            isFocusable = false
+            elevation = dp(20).toFloat()
+        }
         colorChip = TextView(this).apply {
             text = "●"
             textSize = 27f
             gravity = Gravity.CENTER
             setTextColor(brushColor)
-            contentDescription = "Cor ativa. Mantém premido e arrasta para o canvas para usar ColorDrop."
-            tooltipText = "ColorDrop — arrasta a cor para uma área fechada"
+            contentDescription = "ColorDrop. Toca para escolher a cor; arrasta a amostra até uma área fechada para a preencher."
+            tooltipText = "ColorDrop — arrasta a cor para a área que queres pintar"
             background = ripple(bg(Color.TRANSPARENT, 18), 0x22FFFFFF)
-            setOnClickListener { showColorPalette() }
-            setOnLongClickListener { view ->
-                val data = ClipData.newPlainText("Clip Paint ColorDrop", brushColor.toString())
-                view.startDragAndDrop(data, View.DragShadowBuilder(view), null, 0)
-            }
+            isClickable = true
+            setOnTouchListener(object : View.OnTouchListener {
+                private var downX = 0f
+                private var downY = 0f
+                private var dragged = false
+                override fun onTouch(view: View, event: MotionEvent): Boolean {
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            downX = event.rawX
+                            downY = event.rawY
+                            dragged = false
+                            view.parent?.requestDisallowInterceptTouchEvent(true)
+                            return true
+                        }
+                        MotionEvent.ACTION_MOVE -> {
+                            val dx = event.rawX - downX
+                            val dy = event.rawY - downY
+                            if (!dragged && hypot(dx, dy) > dp(8)) dragged = true
+                            if (dragged) {
+                                val location = IntArray(2)
+                                stage.getLocationOnScreen(location)
+                                val x = (event.rawX - location[0]).roundToInt()
+                                val y = (event.rawY - location[1]).roundToInt()
+                                val preview = colorDropPreview.background as? android.graphics.drawable.GradientDrawable
+                                preview?.setColor(brushColor)
+                                val params = (colorDropPreview.layoutParams as? FrameLayout.LayoutParams)
+                                    ?: FrameLayout.LayoutParams(dp(30), dp(30))
+                                params.leftMargin = (x - dp(15)).coerceIn(0, max(0, stage.width - dp(30)))
+                                params.topMargin = (y - dp(15)).coerceIn(0, max(0, stage.height - dp(30)))
+                                colorDropPreview.layoutParams = params
+                                colorDropPreview.visibility = View.VISIBLE
+                            }
+                            return true
+                        }
+                        MotionEvent.ACTION_UP -> {
+                            colorDropPreview.visibility = View.GONE
+                            if (dragged) {
+                                val location = IntArray(2)
+                                stage.getLocationOnScreen(location)
+                                val x = (event.rawX - location[0]).roundToInt()
+                                val y = (event.rawY - location[1]).roundToInt()
+                                val point = Rect(0, 0, stage.width, stage.height)
+                                val timelineRect = Rect()
+                                val toolbarRect = Rect()
+                                timelinePanel.getHitRect(timelineRect)
+                                toolbarScroll.getHitRect(toolbarRect)
+                                val overUi = timelineRect.contains(x, y) || toolbarRect.contains(x, y)
+                                val filled = point.contains(x, y) && !overUi &&
+                                    runCatching { Native.colorDrop(x.toFloat(), y.toFloat()) }.getOrDefault(false)
+                                if (filled) {
+                                    livePreviewRevision = -1L
+                                    onionFrameMaskRevision = -1L
+                                    refresh()
+                                } else {
+                                    toast("Não foi possível pintar aqui. Arrasta a amostra para dentro de uma área fechada do desenho.")
+                                }
+                            } else {
+                                showColorPalette()
+                            }
+                            view.parent?.requestDisallowInterceptTouchEvent(false)
+                            return true
+                        }
+                        MotionEvent.ACTION_CANCEL -> {
+                            dragged = false
+                            colorDropPreview.visibility = View.GONE
+                            view.parent?.requestDisallowInterceptTouchEvent(false)
+                            return true
+                        }
+                    }
+                    return true
+                }
+            })
         }
         toolbar.addView(colorChip, lp(40, 38))
         toolbarScroll.addView(toolbar)
-        root.addView(toolbarScroll, LinearLayout.LayoutParams(-1, dp(44)))
+        toolbarScroll.background = bg(Color.rgb(25, 26, 27), 12)
 
         root.addView(stage, LinearLayout.LayoutParams(-1, 0, 1f))
+        stage.addView(toolbarScroll, FrameLayout.LayoutParams(WRAP, dp(44), Gravity.TOP or Gravity.RIGHT).apply {
+            topMargin = dp(8)
+            rightMargin = dp(8)
+        })
+        colorDropPreview.background = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            setColor(brushColor)
+            setStroke(dp(3), Color.WHITE)
+        }
+        stage.addView(colorDropPreview, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP or Gravity.LEFT))
 
         // Mobile timeline: fixed to the bottom edge, full width, never floats
         // over the canvas and never docks vertically at the side of the screen.
@@ -523,7 +584,11 @@ class DreamsStudioActivity : Activity() {
                 updateTimelinePanelLayout()
             }
         }
-        stage.post { updateTimelinePanelLayout() }
+        stage.post {
+            updateTimelinePanelLayout()
+            toolbarScroll.bringToFront()
+            colorDropPreview.bringToFront()
+        }
 
         // A pré-visualização flutuante antiga foi retirada. A timeline é a
         // única área que representa os quadros do Flipbook.
@@ -547,6 +612,12 @@ class DreamsStudioActivity : Activity() {
 
         if (::timelineHead.isInitialized && timelineHead.childCount >= 2) {
             timelineHead.orientation = if (sideDock) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            val headParams = timelineHead.layoutParams as? LinearLayout.LayoutParams
+            if (headParams != null) {
+                headParams.height = dp(if (sideDock) 68 else 34)
+                timelineHead.layoutParams = headParams
+            }
+            if (::timeline.isInitialized) timeline.setCompactMode(sideDock)
             val meta = timelineHead.getChildAt(0)
             val actions = timelineHead.getChildAt(1)
             meta.layoutParams = if (sideDock) {
@@ -578,7 +649,7 @@ class DreamsStudioActivity : Activity() {
                 params.width = sw - dp(12)
                 params.height = horizontalHeight
                 params.leftMargin = dp(6)
-                params.topMargin = dp(6)
+                params.topMargin = dp(52)
             }
             StudioDockEdge.BOTTOM -> {
                 params.width = sw - dp(12)
@@ -1830,7 +1901,7 @@ class DreamsStudioActivity : Activity() {
         }
         if (::timeline.isInitialized) {
             if (timelineLayoutDuration != doc.duration || timelineLayoutTrackCount != doc.tracks.size) {
-                val contentHeight = dp(max(64, 18 + doc.tracks.size * 48))
+                val contentHeight = timeline.contentHeightPx()
                 timelineScroll.layoutParams = FrameLayout.LayoutParams(-1, contentHeight)
                 timeline.resizeForContent()
                 timelineLayoutDuration = doc.duration
@@ -2266,24 +2337,35 @@ private class StudioTimeline(
     private val thumbnailForFrame: (Long, Int) -> Bitmap?
 ) : View(ctx) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val labelWidth get() = dp(54)
-    private val rulerHeight get() = dp(18)
-    private val rowHeight get() = dp(48)
+    private var compactMode = false
+    private val labelWidth get() = dp(if (compactMode) 42 else 54)
+    private val rulerHeight get() = dp(if (compactMode) 16 else 18)
+    private val rowHeight get() = dp(if (compactMode) 44 else 48)
     private var frameScale = 1f
-    private val frameWidth get() = dp((48f * frameScale).roundToInt().coerceAtLeast(28))
+    private val frameWidth get() = dp(((if (compactMode) 36f else 48f) * frameScale).roundToInt().coerceAtLeast(if (compactMode) 24 else 28))
     private var downTime = 0L
     private var downX = 0f
     private var downY = 0f
     private var moved = false
+    private var scrubGesture = false
+    private var lastScrubFrame = -1
     private var pinchStartSpan = 1f
     private var pinchStartScale = 1f
     private var pinchLastMidX = 0f
     private var pinchLastMidY = 0f
     private var lastTapTime = 0L
 
+    fun setCompactMode(enabled: Boolean) {
+        if (compactMode == enabled) return
+        compactMode = enabled
+        resizeForContent()
+    }
+
+    fun contentHeightPx(): Int = rulerHeight + doc.tracks.size * rowHeight
+
     fun resizeForContent() {
         val contentWidth = labelWidth + doc.duration * frameWidth
-        val contentHeight = rulerHeight + doc.tracks.size * rowHeight
+        val contentHeight = contentHeightPx()
         layoutParams = FrameLayout.LayoutParams(contentWidth, contentHeight)
         requestLayout()
         invalidate()
@@ -2387,12 +2469,17 @@ private class StudioTimeline(
         p.style = Paint.Style.FILL; canvas.drawCircle(playX.toFloat(), dp(4).toFloat(), dp(4).toFloat(), p)
     }
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        val horizontal = parent as? HorizontalScrollView
+        val vertical = parent?.parent as? ScrollView
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downTime = e.eventTime
                 downX = e.x
                 downY = e.y
                 moved = false
+                scrubGesture = downX >= labelWidth
+                lastScrubFrame = -1
+                if (scrubGesture) parent?.requestDisallowInterceptTouchEvent(true)
                 return true
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
@@ -2404,6 +2491,7 @@ private class StudioTimeline(
                     pinchLastMidX = (e.getX(0) + e.getX(1)) * 0.5f
                     pinchLastMidY = (e.getY(0) + e.getY(1)) * 0.5f
                     moved = true
+                    scrubGesture = false
                     parent?.requestDisallowInterceptTouchEvent(true)
                     return true
                 }
@@ -2417,8 +2505,8 @@ private class StudioTimeline(
                     val midY = (e.getY(0) + e.getY(1)) * 0.5f
                     val panX = (midX - pinchLastMidX).roundToInt()
                     val panY = (midY - pinchLastMidY).roundToInt()
-                    (parent as? HorizontalScrollView)?.scrollBy(-panX, 0)
-                    (parent?.parent as? ScrollView)?.scrollBy(0, -panY)
+                    horizontal?.scrollBy(-panX, 0)
+                    vertical?.scrollBy(0, -panY)
                     pinchLastMidX = midX
                     pinchLastMidY = midY
                     val nextScale = (pinchStartScale * span / pinchStartSpan).coerceIn(0.55f, 2.4f)
@@ -2428,10 +2516,29 @@ private class StudioTimeline(
                     }
                     return true
                 }
-                if (kotlin.math.abs(e.x - downX) > dp(7) || kotlin.math.abs(e.y - downY) > dp(7)) {
-                    moved = true
-                    parent?.requestDisallowInterceptTouchEvent(false)
+                if (kotlin.math.abs(e.x - downX) > dp(7) || kotlin.math.abs(e.y - downY) > dp(7)) moved = true
+                if (scrubGesture) {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    val viewportX = e.x - (horizontal?.scrollX ?: 0)
+                    val edge = dp(28)
+                    if (horizontal != null && viewportX < edge) {
+                        horizontal.scrollBy(-max(dp(4), (edge - viewportX) / 2), 0)
+                    } else if (horizontal != null && viewportX > horizontal.width - edge) {
+                        horizontal.scrollBy(max(dp(4), (viewportX - horizontal.width + edge) / 2), 0)
+                    }
+                    val contentX = viewportX + (horizontal?.scrollX ?: 0)
+                    val contentY = e.y + (vertical?.scrollY ?: 0)
+                    val trackIndex = ((contentY - rulerHeight) / rowHeight).toInt().coerceIn(0, doc.tracks.lastIndex)
+                    val frame = ((contentX - labelWidth) / frameWidth).roundToInt().coerceIn(0, doc.duration - 1)
+                    if (frame != lastScrubFrame) {
+                        lastScrubFrame = frame
+                        val track = doc.tracks[trackIndex]
+                        val clip = track.clips.lastOrNull { frame >= it.start && frame < it.start + it.duration }
+                        onSelect(trackIndex, clip, frame)
+                    }
+                    return true
                 }
+                parent?.requestDisallowInterceptTouchEvent(false)
                 return true
             }
             MotionEvent.ACTION_POINTER_UP -> {
@@ -2439,6 +2546,7 @@ private class StudioTimeline(
                 return true
             }
             MotionEvent.ACTION_UP -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
                 if (moved) return true
                 if (e.eventTime - lastTapTime < 320L) {
                     frameScale = (frameScale * 1.22f).coerceAtMost(2.4f)
@@ -2447,12 +2555,12 @@ private class StudioTimeline(
                     return true
                 }
                 lastTapTime = e.eventTime
-                val trackIndex = ((e.y - rulerHeight + scrollY) / rowHeight).toInt().coerceIn(0, doc.tracks.lastIndex)
+                val trackIndex = ((e.y + (vertical?.scrollY ?: 0) - rulerHeight) / rowHeight).toInt().coerceIn(0, doc.tracks.lastIndex)
                 if (e.x < labelWidth) {
                     val action = when {
-                        e.x < dp(25) -> 0 // select track / name
-                        e.x < dp(39) -> 1 // visibility
-                        else -> 2 // lock
+                        e.x < dp(20) -> 0
+                        e.x < dp(31) -> 1
+                        else -> 2
                     }
                     onTrackGutter(trackIndex, action)
                     return true
@@ -2464,6 +2572,7 @@ private class StudioTimeline(
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
+                scrubGesture = false
                 parent?.requestDisallowInterceptTouchEvent(false)
                 return true
             }
