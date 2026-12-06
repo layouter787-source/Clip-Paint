@@ -1739,7 +1739,11 @@ class DreamsStudioActivity : Activity() {
             timeline.invalidate()
         }
         if (::miniFlipbookPanel.isInitialized && miniFlipbookVisible) refreshMiniFlipbook()
-        if (::frameSequence.isInitialized) frameSequence.ensureDuration(doc.duration)
+        if (::frameSequence.isInitialized) {
+            doc.tracks.flatMap { it.clips }.forEach { clip ->
+                frameSequence.ensureDuration(clip.id, clip.duration)
+            }
+        }
         if (::onionOverlay.isInitialized) refreshOnionSkin()
         if (::status.isInitialized) status.text =
             "${mode.title}  •  ${doc.currentFrame + 1}/${doc.duration}  •  ${doc.fps} FPS"
