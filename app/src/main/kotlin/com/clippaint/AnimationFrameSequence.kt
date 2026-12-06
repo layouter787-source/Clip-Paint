@@ -184,6 +184,21 @@ internal class AnimationFrameSequence(
         slot.blank = false
     }
 
+    /**
+     * Drops only automatically-created trailing exposures that have neither a
+     * cel asset nor an explicit blank marker. Explicit blank frames and saved
+     * cels are kept; this removes the old 24-slot empty startup timeline.
+     */
+    fun trimUninitializedTail(clipId: Long, keepAtLeast: Int = 1) {
+        val slots = sheets[clipId] ?: return
+        val minimum = keepAtLeast.coerceAtLeast(0)
+        while (slots.size > minimum) {
+            val last = slots.last()
+            if (last.blank || !last.assetPath.isNullOrBlank()) break
+            slots.removeAt(slots.lastIndex)
+        }
+    }
+
     fun clipDuration(clipId: Long): Int = sheets[clipId]?.size ?: 0
 
     private fun storePath(file: File): String {
