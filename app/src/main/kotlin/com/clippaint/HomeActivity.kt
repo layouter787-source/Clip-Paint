@@ -160,11 +160,10 @@ class HomeActivity : Activity() {
         })
 
         val chevron = ImageView(this).apply {
-            setImageResource(R.drawable.ic_gms_add)
-            rotation = 0f
+            setImageResource(R.drawable.ic_gms_arrow_forward)
             imageTintList = android.content.res.ColorStateList.valueOf(T.DIM)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            alpha = 0.65f
+            alpha = 0.8f
         }
         card.addView(chevron, lp(dp(22f), dp(22f)))
         return card
