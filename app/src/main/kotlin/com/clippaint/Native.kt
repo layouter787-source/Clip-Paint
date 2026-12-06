@@ -88,6 +88,8 @@ object Native {
     /** 0 pincel, 1 borracha, 2 tinta, 3 laco, 4 conta-gotas */
     @JvmStatic external fun setTool(tool: Int)
     @JvmStatic external fun getTool(): Int
+    /** Applies the active color to the connected region at canvas screen coordinates. */
+    @JvmStatic external fun colorDrop(x: Float, y: Float): Boolean
     @JvmStatic external fun setColor(argb: Int)
     @JvmStatic external fun getColor(): Int
     @JvmStatic external fun addRecent(argb: Int)
