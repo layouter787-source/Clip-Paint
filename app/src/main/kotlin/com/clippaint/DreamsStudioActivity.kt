@@ -1052,7 +1052,7 @@ class DreamsStudioActivity : Activity() {
         val clip = doc.selectedClip
         if (clip == null) {
             doc.addClip(ClipKind.FLIPBOOK)
-            frameSequence.ensureDuration(clip.id, clip.duration)
+            doc.selectedClip?.let { frameSequence.ensureDuration(it.id, it.duration) }
             commitStudioHistory()
             refresh()
             return
@@ -1090,7 +1090,7 @@ class DreamsStudioActivity : Activity() {
         clip.frames[insert] = copy
         clip.duration += 1
         doc.duration = max(doc.duration + 1, clip.start + clip.duration)
-        frameSequence.ensureDuration(doc.duration)
+        frameSequence.ensureDuration(clip.id, clip.duration)
         doc.currentFrame = globalInsert.coerceIn(0, doc.duration - 1)
         commitStudioHistory()
         refresh()
@@ -1110,7 +1110,7 @@ class DreamsStudioActivity : Activity() {
         }
         clip.duration -= 1
         doc.duration = max(1, doc.tracks.flatMap { it.clips }.maxOfOrNull { it.start + it.duration } ?: 1)
-        frameSequence.ensureDuration(doc.duration)
+        frameSequence.ensureDuration(clip.id, clip.duration)
         forceFrameReload = true
         doc.currentFrame = (clip.start + local - 1).coerceAtLeast(clip.start).coerceAtMost(doc.duration - 1)
         commitStudioHistory()
@@ -1281,11 +1281,12 @@ class DreamsStudioActivity : Activity() {
     }
 
     private fun indexNativeFrameFiles() {
-        doc.tracks.flatMap { it.clips }
-            .filter { it.kind == ClipKind.FLIPBOOK }
-            .forEach { clip -> frameSequence.ensureDuration(clip.id, clip.duration) }
-        doc.selectedClip?.takeIf { it.kind == ClipKind.FLIPBOOK }?.let { clip ->
+        // Only the first selected raster content may inherit the legacy base CPD file.
+        doc.selectedClip?.let { clip ->
             frameSequence.initializeLegacy(clip.id, clip.duration)
+        }
+        doc.tracks.flatMap { it.clips }.forEach { clip ->
+            frameSequence.ensureDuration(clip.id, clip.duration)
         }
     }
 
@@ -1340,10 +1341,10 @@ class DreamsStudioActivity : Activity() {
     }
 
     private fun liveFrameThumbnail(): Bitmap? {
-        if (nativeFrame < 0 || nativeFrame != doc.currentFrame) return null
+        if (nativeFrame < 0 || nativeFrame != doc.currentFrame || nativeFrameClipId <= 0L) return null
         val revision = runCatching { Native.docContentRevision() }.getOrDefault(-1L)
         if (revision < 0L) return null
-        val clipId = doc.selectedClipId
+        val clipId = nativeFrameClipId
         val sourcePath = loadedNativeFramePath
         if (livePreviewFrame == nativeFrame && livePreviewRevision == revision &&
             livePreviewClipId == clipId && livePreviewSourcePath == sourcePath &&
@@ -1401,6 +1402,7 @@ class DreamsStudioActivity : Activity() {
         }
         nativeFrameRevision = runCatching { Native.docContentRevision() }.getOrDefault(currentRevision)
         loadedNativeFramePath = path
+        loadedNativeClipId = clipId
 
         if (nativeFrame == 0) {
             sourceProject.modified = System.currentTimeMillis()
@@ -1413,15 +1415,29 @@ class DreamsStudioActivity : Activity() {
     }
 
     private fun openNativeFrame(frame: Int) {
-        if (!::sourceProject.isInitialized || (nativeFrame == frame && !forceFrameReload)) return
+        if (!::sourceProject.isInitialized) return
+        val selected = doc.selectedClip
+        val clipId = selected?.id ?: -1L
+        val localFrame = if (selected != null && frame in selected.start until selected.start + selected.duration) {
+            frame - selected.start
+        } else {
+            -1
+        }
+        if (nativeFrame == frame && nativeFrameClipId == clipId &&
+            nativeFrameLocalFrame == localFrame && !forceFrameReload) return
+
         if (nativeFrame >= 0 && !saveNativeFrame()) {
             toast("Não foi possível guardar o frame atual; a troca foi cancelada.")
             return
         }
 
-        val source = frameSequence.sourceFile(frame)
+        val source = if (clipId > 0L && localFrame >= 0) {
+            frameSequence.sourceFile(clipId, localFrame)
+        } else {
+            null
+        }
         val sourcePath = source?.absolutePath
-        val sourceChanged = nativeFrame < 0 || loadedNativeFramePath != sourcePath
+        val sourceChanged = nativeFrame < 0 || loadedNativeClipId != clipId || loadedNativeFramePath != sourcePath
         if (sourceChanged) {
             val firstFrame = nativeFrame < 0
             val opened = runCatching {
@@ -1439,12 +1455,16 @@ class DreamsStudioActivity : Activity() {
                 return
             }
             loadedNativeFramePath = sourcePath
+            loadedNativeClipId = clipId
             if (firstFrame) {
                 Native.setMargins(0f, 0f)
                 Native.fitView()
             }
         }
+
         nativeFrame = frame
+        nativeFrameClipId = clipId
+        nativeFrameLocalFrame = localFrame
         nativeFrameRevision = Native.docContentRevision()
         when (tool) {
             StudioTool.DRAW -> Native.setTool(0)
