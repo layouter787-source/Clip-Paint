@@ -1482,7 +1482,7 @@ class DreamsStudioActivity : Activity() {
         if (nativeFrame < 0 || nativeFrame != doc.currentFrame) return null
         val revision = runCatching { Native.docContentRevision() }.getOrDefault(-1L)
         if (revision < 0L) return null
-        val clipId = doc.selectedClipId
+        val clipId = nativeFrameClipId
         val sourcePath = loadedNativeFramePath
         val cached = onionFrameMaskBitmap
         if (onionFrameMask == nativeFrame && onionFrameMaskRevision == revision &&
@@ -1519,16 +1519,15 @@ class DreamsStudioActivity : Activity() {
             return
         }
 
-        val clipStart = clip.start
-        val clipEnd = clip.start + clip.duration
-        val currentPath = frameSequence.sourceFile(doc.currentFrame)?.absolutePath
+        val currentLocal = doc.localFrame(clip)
+        val currentPath = frameSequence.sourceFile(clip.id, currentLocal)?.absolutePath
         val seen = mutableSetOf<String>()
         if (currentPath != null) seen.add(currentPath)
         val layers = mutableListOf<OnionSkinOverlayView.Layer>()
 
-        fun appendFrame(frame: Int, tint: Int, alpha: Float) {
-            if (frame !in clipStart until clipEnd || frame !in 0 until doc.duration) return
-            val source = frameSequence.sourceFile(frame) ?: return
+        fun appendFrame(localFrame: Int, tint: Int, alpha: Float) {
+            if (localFrame !in 0 until clip.duration) return
+            val source = frameSequence.sourceFile(clip.id, localFrame) ?: return
             val sourcePath = source.absolutePath
             if (!source.isFile || !seen.add(sourcePath)) return
             val bitmap = previewBitmap(source, 768, false) ?: return
@@ -1536,11 +1535,11 @@ class DreamsStudioActivity : Activity() {
         }
 
         for (offset in doc.onionPreviousCount.coerceIn(0, 3) downTo 1) {
-            appendFrame(doc.currentFrame - offset, doc.onionPreviousColor,
+            appendFrame(currentLocal - offset, doc.onionPreviousColor,
                 doc.onionOpacity / offset.toFloat())
         }
         for (offset in doc.onionNextCount.coerceIn(0, 3) downTo 1) {
-            appendFrame(doc.currentFrame + offset, doc.onionNextColor,
+            appendFrame(currentLocal + offset, doc.onionNextColor,
                 doc.onionOpacity / offset.toFloat())
         }
         val activeMask = if (layers.isNotEmpty()) currentFrameAlphaMask() else null
@@ -1972,6 +1971,9 @@ class DreamsStudioActivity : Activity() {
             Native.animationClearAll()
             load()
             nativeFrame = -1
+            nativeFrameClipId = -1L
+            nativeFrameLocalFrame = -1
+            loadedNativeClipId = -1L
             nativeFrameRevision = -1L
             loadedNativeFramePath = null
             indexNativeFrameFiles()
@@ -2037,6 +2039,7 @@ class DreamsStudioActivity : Activity() {
             doc.onionPreviousColor = root.optInt("onionPreviousColor", Color.rgb(245, 78, 88))
             doc.onionNextColor = root.optInt("onionNextColor", Color.rgb(70, 175, 255))
             val legacyFrameSlots = root.optJSONArray("frameSlots")
+            val frameSheets = root.optJSONObject("frameSheets")
             doc.tracks.clear()
             val tracks = root.optJSONArray("tracks") ?: JSONArray()
             for (i in 0 until tracks.length()) {
@@ -2079,6 +2082,7 @@ class DreamsStudioActivity : Activity() {
             }
             val selected = root.optJSONArray("selectedIds") ?: JSONArray()
             for (i in 0 until selected.length()) doc.selectedIds.add(selected.optLong(i))
+            frameSequence.restore(frameSheets, legacyFrameSlots, doc.selectedClipId)
         } catch (_: Exception) { toast("Não foi possível abrir o projeto de animação") }
     }
     private fun btn(text: String, desc: String, run: () -> Unit) = TextView(this).apply {
