@@ -145,7 +145,7 @@ class DreamsStudioActivity : Activity() {
     private lateinit var timelineScroll: HorizontalScrollView
     private lateinit var timelineVerticalScroll: ScrollView
     private lateinit var timelinePanel: LinearLayout
-    private var timelinePanelHeightDp = 196
+    private var timelinePanelHeightDp = 148
     private lateinit var status: TextView
     private lateinit var playbackButton: ImageButton
     private val modeButtons = mutableMapOf<StudioMode, ImageButton>()
@@ -206,6 +206,14 @@ class DreamsStudioActivity : Activity() {
         Native.setFlag(2, true)
         Native.animationClearAll()
         load()
+        // New projects open with a visible Flipbook lane instead of an empty timeline.
+        if (doc.tracks.none { it.clips.isNotEmpty() }) {
+            doc.duration = 24
+            doc.currentFrame = 0
+            doc.addClip(ClipKind.FLIPBOOK)
+            doc.selectedClip?.duration = doc.duration
+            frameSequence.ensureDuration(doc.duration)
+        }
         indexNativeFrameFiles()
         loadFrameThumbnails()
         buildUi()
@@ -569,11 +577,14 @@ class DreamsStudioActivity : Activity() {
                 params.leftMargin = dp(6); params.topMargin = dp(6)
             }
             StudioDockEdge.BOTTOM -> {
-                params.width = sw - dp(12); params.height = horizontalHeight
-                params.leftMargin = dp(6); params.topMargin = sh - horizontalHeight - dp(6)
+                // Compact floating animation desk, centered at the bottom.
+                params.width = (sw * 0.70f).roundToInt().coerceIn(dp(320), min(sw - dp(16), dp(820)))
+                params.height = horizontalHeight
+                params.leftMargin = (sw - params.width) / 2
+                params.topMargin = sh - horizontalHeight - dp(8)
             }
             StudioDockEdge.FREE -> {
-                val freeWidth = (sw * 0.72f).roundToInt().coerceIn(dp(240), max(dp(240), sw - dp(12)))
+                val freeWidth = (sw * 0.70f).roundToInt().coerceIn(dp(300), max(dp(300), sw - dp(12)))
                 params.width = freeWidth; params.height = horizontalHeight
                 params.leftMargin = timelineFreeX.coerceIn(0, max(0, sw - freeWidth))
                 params.topMargin = timelineFreeY.coerceIn(0, max(0, sh - horizontalHeight))
@@ -1925,12 +1936,12 @@ class DreamsStudioActivity : Activity() {
 }
 
 private class StudioTimeline(ctx: Context, private val doc: StudioDocument, private val onSelect: (Int, StudioClip?, Int) -> Unit, private val onMultiSelect: (StudioClip) -> Unit, private val thumbnailForFrame: (Int) -> Bitmap?) : View(ctx) {
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val labelWidth get() = dp(88)
-    private val rulerHeight get() = dp(25)
-    private val rowHeight get() = dp(52)
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val labelWidth get() = dp(76)
+    private val rulerHeight get() = dp(20)
+    private val rowHeight get() = dp(46)
     private var frameScale = 1f
-    private val frameWidth get() = dp((28f * frameScale).roundToInt().coerceAtLeast(8))
+    private val frameWidth get() = dp((44f * frameScale).roundToInt().coerceAtLeast(24))
     private var downTime = 0L
     private var downX = 0f
     private var downY = 0f
@@ -1952,17 +1963,25 @@ private class StudioTimeline(ctx: Context, private val doc: StudioDocument, priv
         super.onDraw(canvas); canvas.drawColor(Color.rgb(29, 30, 31))
         p.style = Paint.Style.FILL; p.color = Color.rgb(42, 43, 44); canvas.drawRect(0f, 0f, width.toFloat(), rulerHeight.toFloat(), p)
         p.color = Color.rgb(172, 174, 176); p.textSize = dp(9).toFloat()
-        for (f in 0..doc.duration step 12) {
+        for (f in 0 until doc.duration) {
             val x = labelWidth + f * frameWidth
-            p.strokeWidth = dp(1).toFloat(); p.color = Color.rgb(73, 75, 77); canvas.drawLine(x.toFloat(), rulerHeight.toFloat(), x.toFloat(), height.toFloat(), p)
-            p.color = Color.rgb(178, 180, 181); p.style = Paint.Style.FILL; canvas.drawText("${f / doc.fps}s", x + dp(2).toFloat(), dp(15).toFloat(), p)
+            p.strokeWidth = dp(1).toFloat()
+            p.color = Color.rgb(57, 59, 61)
+            canvas.drawLine(x.toFloat(), rulerHeight.toFloat(), x.toFloat(), height.toFloat(), p)
+            if (f % 5 == 0) {
+                p.color = Color.rgb(178, 180, 181); p.style = Paint.Style.FILL
+                canvas.drawText("${f + 1}", x + dp(3).toFloat(), dp(14).toFloat(), p)
+            }
         }
         doc.tracks.forEachIndexed { index, track ->
             val top = rulerHeight + index * rowHeight
             p.color = if (index == doc.selectedTrack) Color.rgb(48, 50, 51) else Color.rgb(36, 37, 38)
             canvas.drawRect(0f, top.toFloat(), width.toFloat(), (top + rowHeight).toFloat(), p)
-            p.color = Color.rgb(190, 192, 193); p.textSize = dp(10).toFloat(); canvas.drawText(track.name.take(12), dp(8).toFloat(), (top + dp(29)).toFloat(), p)
-            p.color = if (track.visible) Color.rgb(110, 114, 117) else Color.rgb(65, 67, 69); canvas.drawCircle(dp(75).toFloat(), (top + dp(25)).toFloat(), dp(3).toFloat(), p)
+            p.color = if (index == doc.selectedTrack) Color.WHITE else Color.rgb(190, 192, 193)
+            p.textSize = dp(10).toFloat()
+            canvas.drawText(track.name.take(9), dp(7).toFloat(), (top + dp(27)).toFloat(), p)
+            p.color = if (track.visible) Color.rgb(100, 190, 140) else Color.rgb(85, 87, 89)
+            canvas.drawCircle(dp(65).toFloat(), (top + dp(24)).toFloat(), dp(3).toFloat(), p)
             track.clips.forEach { clip ->
                 val left = labelWidth + clip.start * frameWidth
                 val right = left + max(clip.duration, 1) * frameWidth
@@ -1971,10 +1990,10 @@ private class StudioTimeline(ctx: Context, private val doc: StudioDocument, priv
                 canvas.drawRoundRect(left.toFloat(), (top + dp(4)).toFloat(), right.toFloat(), (top + rowHeight - dp(4)).toFloat(), dp(4).toFloat(), dp(4).toFloat(), p)
                 val docW = max(1, Native.docWidth()).toFloat()
                 val docH = max(1, Native.docHeight()).toFloat()
-                for (local in 0 until clip.duration.coerceAtMost(clip.duration)) {
+                for (local in 0 until clip.duration.coerceAtMost(doc.duration - clip.start)) {
                     val frameX = labelWidth + (clip.start + local) * frameWidth
-                    val tile = RectF(frameX + dp(1).toFloat(), (top + dp(6)).toFloat(),
-                        frameX + frameWidth - dp(1).toFloat(), (top + rowHeight - dp(6)).toFloat())
+                    val tile = RectF(frameX + dp(1).toFloat(), (top + dp(4)).toFloat(),
+                        frameX + frameWidth - dp(1).toFloat(), (top + rowHeight - dp(4)).toFloat())
                     p.color = if (clip.id == doc.selectedClipId && local == doc.currentFrame - clip.start)
                         Color.rgb(92, 96, 99) else Color.rgb(62, 65, 67)
                     canvas.drawRoundRect(tile, dp(3).toFloat(), dp(3).toFloat(), p)
