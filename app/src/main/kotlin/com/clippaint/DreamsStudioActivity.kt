@@ -153,6 +153,7 @@ class DreamsStudioActivity : Activity() {
     private var timelinePanelHeightDp = 148
     private lateinit var status: TextView
     private lateinit var playbackButton: ImageButton
+    private lateinit var onionButton: ImageButton
     private val modeButtons = mutableMapOf<StudioMode, TextView>()
     private var mode = StudioMode.COMPOSE
     private var tool = StudioTool.DRAW
@@ -222,13 +223,14 @@ class DreamsStudioActivity : Activity() {
         Native.setFlag(2, true)
         Native.animationClearAll()
         load()
-        // New projects open with a visible Flipbook lane instead of an empty timeline.
+        // New projects start with exactly one drawing frame. Further frames
+        // are created only by the user's Add action.
         if (doc.tracks.none { it.clips.isNotEmpty() }) {
-            doc.duration = 24
+            doc.duration = 1
             doc.currentFrame = 0
             doc.addClip(ClipKind.FLIPBOOK)
-            doc.selectedClip?.duration = doc.duration
-            doc.selectedClip?.let { frameSequence.initializeLegacy(it.id, it.duration) }
+            doc.selectedClip?.duration = 1
+            doc.selectedClip?.let { frameSequence.initializeLegacy(it.id, 1) }
         }
         indexNativeFrameFiles()
         loadFrameThumbnails()
@@ -253,7 +255,7 @@ class DreamsStudioActivity : Activity() {
             setPadding(dp(8), dp(3), dp(8), dp(3))
             setBackgroundColor(Color.rgb(25, 26, 27))
         }
-        top.addView(iconBtn(R.drawable.ic_back, "Voltar") { finish() }, lp(40, 40))
+        top.addView(iconBtn(R.drawable.ic_gms_arrow_back, "Voltar") { finish() }, lp(40, 40))
         val titleBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
@@ -262,9 +264,9 @@ class DreamsStudioActivity : Activity() {
         titleBox.addView(label("CLIP PAINT", 11f, Color.WHITE, true))
         titleBox.addView(label("STUDIO", 8f, Color.rgb(145, 148, 150), true))
         top.addView(titleBox, LinearLayout.LayoutParams(0, dp(40), 1f))
-        top.addView(iconBtn(R.drawable.ic_undo, "Desfazer") { undoAll() }, lp(38, 40))
-        top.addView(iconBtn(R.drawable.ic_redo, "Refazer") { redoAll() }, lp(38, 40))
-        top.addView(iconBtn(R.drawable.ic_save, "Guardar projeto") {
+        top.addView(iconBtn(R.drawable.ic_gms_undo, "Desfazer") { undoAll() }, lp(38, 40))
+        top.addView(iconBtn(R.drawable.ic_gms_redo, "Refazer") { redoAll() }, lp(38, 40))
+        top.addView(iconBtn(R.drawable.ic_gms_save, "Guardar projeto") {
             if (save()) toast("Projeto guardado")
         }, lp(40, 40))
         root.addView(top, LinearLayout.LayoutParams(-1, dp(46)))
@@ -350,16 +352,16 @@ class DreamsStudioActivity : Activity() {
             return button
         }
 
-        toolButtons[StudioTool.DRAW] = addTool(R.drawable.ic_brush, "Pincel", tool == StudioTool.DRAW,
+        toolButtons[StudioTool.DRAW] = addTool(R.drawable.ic_gms_draw, "Pincel", tool == StudioTool.DRAW,
             { selectStudioTool(StudioTool.DRAW) },
             { showBrushPicker(StudioTool.DRAW) })
-        toolButtons[StudioTool.SMUDGE] = addTool(R.drawable.ic_brush_variant, "Misturar (Smudge)", tool == StudioTool.SMUDGE,
+        toolButtons[StudioTool.SMUDGE] = addTool(R.drawable.ic_gms_blur_on, "Misturar (Smudge)", tool == StudioTool.SMUDGE,
             { selectStudioTool(StudioTool.SMUDGE) },
             { showBrushPicker(StudioTool.SMUDGE) })
-        toolButtons[StudioTool.ERASE] = addTool(R.drawable.ic_eraser, "Borracha", tool == StudioTool.ERASE,
+        toolButtons[StudioTool.ERASE] = addTool(R.drawable.ic_gms_ink_eraser, "Borracha", tool == StudioTool.ERASE,
             { selectStudioTool(StudioTool.ERASE) },
             { showBrushPicker(StudioTool.ERASE) })
-        meshButton = addTool(R.drawable.ic_grid, "Malha", meshVisible, { showMeshMenu() })
+        meshButton = addTool(R.drawable.ic_gms_grid_view, "Malha", meshVisible, { showMeshMenu() })
 
         colorChip = TextView(this).apply {
             text = "●"
@@ -459,22 +461,27 @@ class DreamsStudioActivity : Activity() {
         timelineHead.addView(label("PLAY", 9f, Color.rgb(210, 212, 213), true).apply {
             gravity = Gravity.CENTER
         }, LinearLayout.LayoutParams(dp(42), dp(34)))
-        timelineHead.addView(iconBtn(R.drawable.ic_back, "Frame anterior") {
+        timelineHead.addView(iconBtn(R.drawable.ic_gms_skip_previous, "Frame anterior") {
             doc.currentFrame = (doc.currentFrame - 1).coerceAtLeast(0)
             refresh()
         }, lp(34, 34))
-        playbackButton = iconBtn(if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+        playbackButton = iconBtn(if (playing) R.drawable.ic_gms_pause else R.drawable.ic_gms_play_arrow,
             "Reproduzir ou pausar") { togglePlayback() }
         timelineHead.addView(playbackButton, lp(38, 34))
-        timelineHead.addView(iconBtn(android.R.drawable.ic_media_next, "Próximo frame") {
+        timelineHead.addView(iconBtn(R.drawable.ic_gms_skip_next, "Próximo frame") {
             doc.currentFrame = (doc.currentFrame + 1).coerceAtMost(doc.duration - 1)
             refresh()
         }, lp(34, 34))
-        timelineHead.addView(iconBtn(R.drawable.ic_eye, "Alternar Onion Skin") {
+        onionButton = iconBtn(
+            if (doc.onion) R.drawable.ic_gms_visibility else R.drawable.ic_gms_visibility_off,
+            if (doc.onion) "Desativar Onion Skin" else "Ativar Onion Skin",
+            34, 34
+        ) {
             doc.onion = !doc.onion
             commitStudioHistory()
             refresh()
-        }, lp(34, 34))
+        }
+        timelineHead.addView(onionButton, lp(34, 34))
         timelineHead.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
 
         StudioMode.values().forEach { m ->
@@ -503,7 +510,7 @@ class DreamsStudioActivity : Activity() {
                 setMargins(dp(2), 0, dp(2), 0)
             })
         }
-        timelineHead.addView(iconBtn(R.drawable.ic_plus, "Criar e gerir frames") {
+        timelineHead.addView(iconBtn(R.drawable.ic_gms_add, "Criar e gerir frames") {
             showTimelineMenu()
         }, lp(36, 34))
         val timelineHeadScroll = HorizontalScrollView(this).apply {
@@ -577,7 +584,8 @@ class DreamsStudioActivity : Activity() {
         })
         stage.post { updateTimelinePanelLayout() }
 
-        buildMiniFlipbookPanel()
+        // A pré-visualização flutuante antiga foi retirada. A timeline é a
+        // única área que representa os quadros do Flipbook.
 
         setContentView(root)
 
@@ -690,7 +698,7 @@ class DreamsStudioActivity : Activity() {
         head.addView(handle, LinearLayout.LayoutParams(dp(28), dp(22)))
         head.addView(label("FLIPBOOK", 8f, Color.WHITE, true),
             LinearLayout.LayoutParams(0, dp(22), 1f))
-        head.addView(iconBtn(R.drawable.ic_close, "Fechar mini Flipbook") {
+        head.addView(iconBtn(R.drawable.ic_gms_close, "Fechar mini Flipbook") {
             miniFlipbookVisible = false
             miniFlipbookPanel.visibility = View.GONE
         }, LinearLayout.LayoutParams(dp(22), dp(22)))
@@ -794,24 +802,24 @@ class DreamsStudioActivity : Activity() {
         })
         miniFlipbookPanel.addView(miniFlipbookBody, LinearLayout.LayoutParams(-1, 0, 1f))
         val actions = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        miniLockButton = iconBtn(R.drawable.ic_unlock, "Bloquear frame de referência") {
+        miniLockButton = iconBtn(R.drawable.ic_gms_visibility, "Bloquear frame de referência") {
             miniScrubLocked = !miniScrubLocked
             miniLockedFrame = doc.currentFrame
             miniLockButton.setImageResource(if (miniScrubLocked) R.drawable.ic_lock else R.drawable.ic_unlock)
             miniLockButton.contentDescription = if (miniScrubLocked) "Desbloquear frame de referência" else "Bloquear frame de referência"
         }
         actions.addView(miniLockButton, lp(22, 22))
-        actions.addView(iconBtn(R.drawable.ic_back, "Desenho anterior") {
+        actions.addView(iconBtn(R.drawable.ic_gms_skip_previous, "Desenho anterior") {
             val clip = doc.selectedClip
             if (clip != null && clip.kind == ClipKind.FLIPBOOK)
                 doc.currentFrame = (doc.currentFrame - 1).coerceAtLeast(clip.start)
             refresh()
         }, lp(22, 22))
-        actions.addView(iconBtn(android.R.drawable.ic_media_play, "Reproduzir ou pausar") {
+        actions.addView(iconBtn(R.drawable.ic_gms_play_arrow, "Reproduzir ou pausar") {
             togglePlayback()
         }, lp(22, 22))
-        actions.addView(iconBtn(R.drawable.ic_plus, "Adicionar desenho ao Flipbook") { addFrame() }, lp(22, 22))
-        actions.addView(iconBtn(android.R.drawable.ic_media_next, "Próximo desenho") {
+        actions.addView(iconBtn(R.drawable.ic_gms_add, "Adicionar desenho ao Flipbook") { addFrame() }, lp(22, 22))
+        actions.addView(iconBtn(R.drawable.ic_gms_skip_next, "Próximo desenho") {
             val clip = doc.selectedClip
             if (clip != null && clip.kind == ClipKind.FLIPBOOK)
                 doc.currentFrame = (doc.currentFrame + 1).coerceAtMost(clip.start + clip.duration - 1)
@@ -913,27 +921,23 @@ class DreamsStudioActivity : Activity() {
 
     private fun showTimelineMenu() {
         val choices = arrayOf(
-            "Adicionar frame vazio",
-            "Duplicar frame atual",
-            "Eliminar frame atual",
+            "Duplicar quadro atual",
+            "Eliminar quadro atual",
             "Adicionar conteúdo ou faixa",
-            "Abrir/fechar mini Flipbook",
             "FPS: ${doc.fps}",
             "Definições de Onion Skin"
         )
         AlertDialog.Builder(this).setTitle("Timeline").setItems(choices) { _, which ->
             when (which) {
-                0 -> addFrame()
-                1 -> duplicateFrame()
-                2 -> deleteFrame()
-                3 -> showCreateMenu()
-                4 -> toggleMiniFlipbook()
-                5 -> {
+                0 -> duplicateFrame()
+                1 -> deleteFrame()
+                2 -> showCreateMenu()
+                3 -> {
                     doc.fps = when (doc.fps) { 8 -> 12; 12 -> 24; 24 -> 30; else -> 8 }
                     commitStudioHistory()
                     refresh()
                 }
-                6 -> showOnionSettings()
+                4 -> showOnionSettings()
             }
         }.show()
     }
@@ -1048,9 +1052,6 @@ class DreamsStudioActivity : Activity() {
             when (which) {
                 0 -> {
                     doc.addClip(ClipKind.FLIPBOOK)
-                    miniFlipbookVisible = true
-                    miniFlipbookPanel.visibility = View.VISIBLE
-                    updateMiniFlipbookLayout()
                     selectStudioTool(StudioTool.DRAW)
                 }
                 1 -> {
@@ -1312,13 +1313,23 @@ class DreamsStudioActivity : Activity() {
     }
 
     private fun indexNativeFrameFiles() {
-        // Import legacy CPD files before empty sheets are created for other clips.
+        // Import legacy CPD files only for the selected raster clip.
         doc.selectedClip?.takeIf { it.kind == ClipKind.FLIPBOOK }?.let { clip ->
             frameSequence.initializeLegacy(clip.id, clip.duration)
         }
         doc.tracks.flatMap { it.clips }.forEach { clip ->
+            if (clip.kind == ClipKind.FLIPBOOK) {
+                val storedFrames = frameSequence.clipDuration(clip.id)
+                val vectorFrames = (clip.frames.keys.maxOrNull()?.plus(1)) ?: 0
+                if (storedFrames > 0 && storedFrames < clip.duration) {
+                    clip.duration = max(1, storedFrames.coerceAtLeast(vectorFrames))
+                }
+            }
             frameSequence.ensureDuration(clip.id, clip.duration)
         }
+        doc.duration = max(1, doc.tracks.flatMap { it.clips }
+            .maxOfOrNull { it.start + it.duration } ?: 1)
+        doc.currentFrame = doc.currentFrame.coerceIn(0, doc.duration - 1)
     }
 
     private fun loadFrameThumbnails() {
@@ -1799,8 +1810,21 @@ class DreamsStudioActivity : Activity() {
         if (::status.isInitialized) status.text =
             "${mode.title}  •  ${doc.currentFrame + 1}/${doc.duration}  •  ${doc.fps} FPS"
         refreshToolHighlights()
+        if (::onionButton.isInitialized) {
+            onionButton.setImageResource(
+                if (doc.onion) R.drawable.ic_gms_visibility else R.drawable.ic_gms_visibility_off
+            )
+            onionButton.contentDescription =
+                if (doc.onion) "Desativar Onion Skin" else "Ativar Onion Skin"
+            onionButton.background = ripple(
+                bg(if (doc.onion) Color.rgb(70, 73, 76) else Color.TRANSPARENT, 12),
+                0x22FFFFFF
+            )
+        }
         if (::playbackButton.isInitialized) {
-            playbackButton.setImageResource(if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
+            playbackButton.setImageResource(
+                if (playing) R.drawable.ic_gms_pause else R.drawable.ic_gms_play_arrow
+            )
             playbackButton.contentDescription = if (playing) "Pausar" else "Reproduzir"
         }
         if (!playing) modeButtons.forEach { (m, b) ->
@@ -2138,6 +2162,19 @@ class DreamsStudioActivity : Activity() {
             val selected = root.optJSONArray("selectedIds") ?: JSONArray()
             for (i in 0 until selected.length()) doc.selectedIds.add(selected.optLong(i))
             frameSequence.restore(frameSheets, legacyFrameSlots, doc.selectedClipId)
+            // Remove old automatically-created trailing slots from the timeline.
+            doc.tracks.flatMap { it.clips }.forEach { clip ->
+                if (clip.kind == ClipKind.FLIPBOOK) {
+                    val storedFrames = frameSequence.clipDuration(clip.id)
+                    val vectorFrames = (clip.frames.keys.maxOrNull()?.plus(1)) ?: 0
+                    if (storedFrames > 0 && storedFrames < clip.duration) {
+                        clip.duration = max(1, storedFrames.coerceAtLeast(vectorFrames))
+                    }
+                }
+            }
+            doc.duration = max(1, doc.tracks.flatMap { it.clips }
+                .maxOfOrNull { it.start + it.duration } ?: 1)
+            doc.currentFrame = doc.currentFrame.coerceIn(0, doc.duration - 1)
         } catch (_: Exception) { toast("Não foi possível abrir o projeto de animação") }
     }
     private fun btn(text: String, desc: String, run: () -> Unit) = TextView(this).apply {
