@@ -210,6 +210,10 @@ class DreamsStudioActivity : Activity() {
         frameSequence = AnimationFrameSequence(sourceProject.dir(this), sourceProject.cpd(this))
         EditorActivity.ensureNative(this)
         paintBrushIndex = Native.currentBrush(false)
+        if (paintBrushIndex < 0 || (Native.brushFlags(paintBrushIndex) and 3) != 0) {
+            paintBrushIndex = findPaintBrushIndex()
+            if (paintBrushIndex >= 0) Native.selectBrush(false, paintBrushIndex)
+        }
         smudgeBrushIndex = findSmudgeBrushIndex()
         // One finger paints or smudges. Two fingers are reserved for canvas pan/zoom/rotation.
         Native.setFlag(2, true)
@@ -499,56 +503,6 @@ class DreamsStudioActivity : Activity() {
         timelineHead.addView(iconBtn(R.drawable.ic_plus, "Criar e gerir frames") {
             showTimelineMenu()
         }, lp(36, 34))
-        val resizeCorner = TextView(this).apply {
-            text = "◢"
-            textSize = 12f
-            gravity = Gravity.CENTER
-            setTextColor(Color.rgb(175, 178, 180))
-            contentDescription = "Redimensionar painel da Timeline"
-            setOnTouchListener(object : View.OnTouchListener {
-                var downX = 0f
-                var downY = 0f
-                var startW = 0
-                var startH = 0
-                override fun onTouch(v: View, e: MotionEvent): Boolean {
-                    when (e.actionMasked) {
-                        MotionEvent.ACTION_DOWN -> {
-                            downX = e.rawX; downY = e.rawY
-                            val p = timelinePanel.layoutParams as? FrameLayout.LayoutParams
-                            startW = p?.width ?: stage.width
-                            startH = p?.height ?: dp(timelinePanelHeightDp)
-                            return true
-                        }
-                        MotionEvent.ACTION_MOVE -> {
-                            val dx = (e.rawX - downX).roundToInt()
-                            val dy = (e.rawY - downY).roundToInt()
-                            if (timelineDockEdge == StudioDockEdge.LEFT || timelineDockEdge == StudioDockEdge.RIGHT) {
-                                val maxW = (stage.width * 0.65f).roundToInt()
-                                val nextW = (startW + if (timelineDockEdge == StudioDockEdge.LEFT) dx else -dx)
-                                    .coerceIn(dp(190), maxW.coerceAtLeast(dp(190)))
-                                val p = timelinePanel.layoutParams as FrameLayout.LayoutParams
-                                p.width = nextW
-                                if (timelineDockEdge == StudioDockEdge.RIGHT) p.leftMargin = stage.width - nextW - dp(6)
-                                timelinePanel.layoutParams = p
-                            } else {
-                                val nextHeightPx = (startH + dy).coerceIn(dp(112), (stage.height * 0.72f).roundToInt())
-                                timelinePanelHeightDp = (nextHeightPx / resources.displayMetrics.density).roundToInt()
-                                updateTimelinePanelLayout()
-                            }
-                            return true
-                        }
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> return true
-                    }
-                    return false
-                }
-            })
-        }
-        timelineHead.addView(resizeCorner, lp(26, 34))
-        val timelineHeadScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_NEVER
-            addView(timelineHead, FrameLayout.LayoutParams(WRAP, MATCH))
-        }
         timelinePanel.addView(timelineHeadScroll, LinearLayout.LayoutParams(-1, dp(36)))
 
         timelineScroll = HorizontalScrollView(this).apply {
@@ -1189,6 +1143,17 @@ class DreamsStudioActivity : Activity() {
             )
         }
         colorChip.setTextColor(brushColor)
+    }
+
+    private fun findPaintBrushIndex(): Int {
+        return runCatching {
+            for (group in Native.brushGroups(0)) {
+                for (index in Native.brushesIn(0, group, false)) {
+                    if ((Native.brushFlags(index) and 3) == 0) return index
+                }
+            }
+            -1
+        }.getOrDefault(-1)
     }
 
     private fun findSmudgeBrushIndex(): Int {
