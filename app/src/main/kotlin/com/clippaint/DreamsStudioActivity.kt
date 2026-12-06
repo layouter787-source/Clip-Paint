@@ -1313,7 +1313,7 @@ class DreamsStudioActivity : Activity() {
 
     private fun indexNativeFrameFiles() {
         // Import legacy CPD files before empty sheets are created for other clips.
-        doc.selectedClip?.let { clip ->
+        doc.selectedClip?.takeIf { it.kind == ClipKind.FLIPBOOK }?.let { clip ->
             frameSequence.initializeLegacy(clip.id, clip.duration)
         }
         doc.tracks.flatMap { it.clips }.forEach { clip ->
