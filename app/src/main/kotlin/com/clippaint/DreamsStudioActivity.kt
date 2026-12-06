@@ -2530,9 +2530,9 @@ private class StudioTimeline(
                     val viewportX = e.x - (horizontal?.scrollX ?: 0)
                     val edge = dp(28)
                     if (horizontal != null && viewportX < edge) {
-                        horizontal.scrollBy(-max(dp(4), (edge - viewportX) / 2), 0)
+                        horizontal.scrollBy(-max(dp(4).toFloat(), (edge - viewportX) / 2f).roundToInt(), 0)
                     } else if (horizontal != null && viewportX > horizontal.width - edge) {
-                        horizontal.scrollBy(max(dp(4), (viewportX - horizontal.width + edge) / 2), 0)
+                        horizontal.scrollBy(max(dp(4).toFloat(), (viewportX - horizontal.width + edge) / 2f).roundToInt(), 0)
                     }
                     val contentX = viewportX + (horizontal?.scrollX ?: 0)
                     val contentY = e.y
