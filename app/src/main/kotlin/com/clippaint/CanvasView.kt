@@ -10,6 +10,8 @@ import java.nio.ByteOrder
 /** Superficie do canvas: a renderizacao (OpenGL ES 3) e feita no motor nativo; aqui so repassamos os toques. */
 class CanvasView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
     var onTouchStart: (() -> Unit)? = null
+    /** Notifies overlays after native canvas navigation or drawing input. */
+    var onTouchUpdate: (() -> Unit)? = null
     var animationTouchInterceptor: ((MotionEvent) -> Boolean)? = null
     private var touchBuffer = ByteBuffer.allocateDirect(64 * java.lang.Double.BYTES)
         .order(ByteOrder.nativeOrder())
@@ -37,6 +39,7 @@ class CanvasView(context: Context) : SurfaceView(context), SurfaceHolder.Callbac
                 parent?.requestDisallowInterceptTouchEvent(true)
                 onTouchStart?.invoke()
             }
+            onTouchUpdate?.invoke()
             return true
         }
         val action = ev.actionMasked
@@ -77,6 +80,7 @@ class CanvasView(context: Context) : SurfaceView(context), SurfaceHolder.Callbac
             }
         }
         Native.touch(touchBuffer, pos)
+        onTouchUpdate?.invoke()
         return true
     }
 }
