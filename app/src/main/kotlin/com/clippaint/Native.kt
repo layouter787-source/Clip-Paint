@@ -18,6 +18,8 @@ object Native {
     @JvmStatic external fun saveProject(path: String): Boolean
     @JvmStatic external fun exportPng(path: String): Boolean
     @JvmStatic external fun saveThumbnail(path: String, maxSize: Int): Boolean
+    /** Exporta a composição do frame ativo; withPaper=false preserva alfa para mascarar onion skins. */
+    @JvmStatic external fun saveActivePreview(path: String, maxSize: Int, withPaper: Boolean): Boolean
     /** Renderiza um ficheiro CPD sem modificar o documento ativo; withPaper=false preserva alfa para onion skin. */
     @JvmStatic external fun saveProjectPreview(sourcePath: String, outputPath: String, maxSize: Int, withPaper: Boolean): Boolean
     @JvmStatic external fun surfaceCreated(surface: Surface)
