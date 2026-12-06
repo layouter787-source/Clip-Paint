@@ -1097,56 +1097,60 @@ class DreamsStudioActivity : Activity() {
         if (::drawingCanvas.isInitialized) Native.setColor(brushColor)
     }
 
-    private fun nativeFrameFile(frame: Int): File {
-        if (frame <= 0) return sourceProject.cpd(this)
-        val dir = File(sourceProject.dir(this), "animation/frames")
-        return File(dir, "frame_%04d.cpd".format(frame + 1))
-    }
-
-    /**
-     * Untouched timeline frames inherit the most recent saved drawing (exposure).
-     * We only create a new .cpd file after the user actually changes that frame.
-     */
     private fun indexNativeFrameFiles() {
-        frameExposureFiles.clear()
-        val base = nativeFrameFile(0)
-        if (base.isFile) frameExposureFiles[0] = base.absolutePath
-        val directory = File(sourceProject.dir(this), "animation/frames")
-        val pattern = Regex("""frame_(\d{4})\.cpd""")
-        directory.listFiles()?.forEach { file ->
-            val match = pattern.matchEntire(file.name) ?: return@forEach
-            val frame = match.groupValues[1].toIntOrNull()?.minus(1) ?: return@forEach
-            if (frame > 0 && file.isFile) frameExposureFiles[frame] = file.absolutePath
-        }
-    }
-
-    private fun frameThumbnailFile(frame: Int): File {
-        if (frame <= 0) return sourceProject.thumb(this)
-        return File(File(sourceProject.dir(this), "animation/thumbnails"), "frame_%04d.png".format(frame + 1))
+        frameSequence.initializeLegacy(doc.duration)
+        frameSequence.ensureDuration(doc.duration)
     }
 
     private fun loadFrameThumbnails() {
         frameThumbnails.values.forEach { if (!it.isRecycled) it.recycle() }
         frameThumbnails.clear()
-        val indices = (frameExposureFiles.keys + 0).distinct()
-        indices.forEach { frame ->
-            val file = frameThumbnailFile(frame)
-            if (file.isFile) {
-                runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()?.let {
-                    frameThumbnails[frame] = it
-                }
-            }
+    }
+
+    private fun previewBitmap(source: File, maxSize: Int, withPaper: Boolean): Bitmap? {
+        if (!source.isFile) return null
+        val modified = source.lastModified()
+        val length = source.length()
+        val key = "${source.absolutePath}|${maxSize}|${withPaper}|${modified}|${length}"
+        val cached = frameThumbnails.remove(key)
+        if (cached != null && !cached.isRecycled) {
+            frameThumbnails[key] = cached
+            return cached
+        }
+
+        val previewDirectory = File(sourceProject.dir(this), "animation/previews")
+        if (!previewDirectory.exists()) previewDirectory.mkdirs()
+        val output = File(previewDirectory, "preview_${Integer.toHexString(key.hashCode())}.png")
+        if (!output.isFile || output.length() == 0L || output.lastModified() < modified) {
+            val rendered = runCatching {
+                Native.saveProjectPreview(source.absolutePath, output.absolutePath, maxSize, withPaper)
+            }.getOrDefault(false)
+            if (!rendered) return null
+        }
+
+        val bitmap = runCatching { BitmapFactory.decodeFile(output.absolutePath) }.getOrNull() ?: return null
+        frameThumbnails[key] = bitmap
+        while (frameThumbnails.size > 24) {
+            val oldest = frameThumbnails.entries.firstOrNull() ?: break
+            frameThumbnails.remove(oldest.key)
+            // Onion overlays may still hold this bitmap; leave final reclamation to Android.
+        }
+        return bitmap
+    }
+
+    private fun invalidatePreviewsFor(source: File) {
+        val prefix = source.absolutePath + "|"
+        val keys = frameThumbnails.keys.filter { it.startsWith(prefix) }
+        val previewDirectory = File(sourceProject.dir(this), "animation/previews")
+        keys.forEach { key ->
+            frameThumbnails.remove(key)
+            File(previewDirectory, "preview_${Integer.toHexString(key.hashCode())}.png").delete()
         }
     }
 
     private fun thumbnailForFrame(frame: Int): Bitmap? {
-        val exposure = frameExposureFiles.floorEntry(frame)?.key ?: 0
-        return frameThumbnails[exposure] ?: frameThumbnails[0]
-    }
-
-    private fun resolveNativeFrameSource(frame: Int): File {
-        val exposure = frameExposureFiles.floorEntry(frame)?.value
-        return if (exposure != null) File(exposure) else nativeFrameFile(0)
+        val source = frameSequence.sourceFile(frame) ?: return null
+        return previewBitmap(source, 112, true)
     }
 
     private fun saveNativeFrame(): Boolean {
@@ -1155,29 +1159,24 @@ class DreamsStudioActivity : Activity() {
         if (currentRevision < 0L) return false
         if (currentRevision == nativeFrameRevision) return true
 
-        val target = nativeFrameFile(nativeFrame)
+        val target = frameSequence.assetFileForWrite(nativeFrame)
         target.parentFile?.mkdirs()
         val path = target.absolutePath
         val saved = runCatching { Native.saveProject(path) }.getOrDefault(false)
         if (!saved) return false
+
+        invalidatePreviewsFor(target)
+        frameSequence.markSaved(nativeFrame, target)
         nativeFrameRevision = runCatching { Native.docContentRevision() }.getOrDefault(currentRevision)
         loadedNativeFramePath = path
-        frameExposureFiles[nativeFrame] = path
-        runCatching {
-            val previewFile = frameThumbnailFile(nativeFrame)
-            previewFile.parentFile?.mkdirs()
-            val size = if (nativeFrame == 0) 512 else 112
-            if (Native.saveThumbnail(previewFile.absolutePath, size)) {
-                BitmapFactory.decodeFile(previewFile.absolutePath)?.let { bitmap ->
-                    frameThumbnails.put(nativeFrame, bitmap)?.recycle()
-                }
-            }
-        }
+
         if (nativeFrame == 0) {
             sourceProject.modified = System.currentTimeMillis()
             ProjectStore.save(this, sourceProject)
         }
         if (::timeline.isInitialized) timeline.invalidate()
+        if (::miniFlipbookPanel.isInitialized && miniFlipbookVisible) refreshMiniFlipbook()
+        if (::onionOverlay.isInitialized) refreshOnionSkin()
         return true
     }
 
@@ -1188,13 +1187,16 @@ class DreamsStudioActivity : Activity() {
             return
         }
 
-        val source = resolveNativeFrameSource(frame)
-        val sourcePath = source.absolutePath
-        val sourceChanged = loadedNativeFramePath != sourcePath
+        val source = frameSequence.sourceFile(frame)
+        val sourcePath = source?.absolutePath
+        val sourceChanged = nativeFrame < 0 || loadedNativeFramePath != sourcePath
         if (sourceChanged) {
             val firstFrame = nativeFrame < 0
             val opened = runCatching {
-                if (firstFrame) {
+                if (sourcePath == null) {
+                    if (firstFrame) Native.openProject("", sourceProject.w, sourceProject.h, sourceProject.transparent, sourceProject.dpi)
+                    else Native.openFrameProject("", sourceProject.w, sourceProject.h, sourceProject.transparent, sourceProject.dpi)
+                } else if (firstFrame) {
                     Native.openProject(sourcePath, sourceProject.w, sourceProject.h, sourceProject.transparent, sourceProject.dpi)
                 } else {
                     Native.openFrameProject(sourcePath, sourceProject.w, sourceProject.h, sourceProject.transparent, sourceProject.dpi)
@@ -1205,7 +1207,7 @@ class DreamsStudioActivity : Activity() {
                 return
             }
             loadedNativeFramePath = sourcePath
-            if (nativeFrame < 0) {
+            if (firstFrame) {
                 Native.setMargins(0f, 0f)
                 Native.fitView()
             }
@@ -1216,6 +1218,38 @@ class DreamsStudioActivity : Activity() {
         Native.setColor(brushColor)
         Native.setBrushValue(false, 0, brushSize)
         if (sourceChanged) Native.requestRender()
+    }
+
+    private fun refreshOnionSkin() {
+        if (!::onionOverlay.isInitialized) return
+        if (!doc.onion || playing || !::frameSequence.isInitialized) {
+            onionOverlay.setLayers(emptyList())
+            return
+        }
+
+        val currentPath = frameSequence.sourceFile(doc.currentFrame)?.absolutePath
+        val seen = mutableSetOf<String>()
+        if (currentPath != null) seen.add(currentPath)
+        val layers = mutableListOf<OnionSkinOverlayView.Layer>()
+
+        fun appendFrame(frame: Int, tint: Int, alpha: Float) {
+            if (frame !in 0 until doc.duration) return
+            val source = frameSequence.sourceFile(frame) ?: return
+            val sourcePath = source.absolutePath
+            if (!source.isFile || !seen.add(sourcePath)) return
+            val bitmap = previewBitmap(source, 1024, false) ?: return
+            layers.add(OnionSkinOverlayView.Layer(bitmap, tint, alpha.coerceIn(0f, 0.8f)))
+        }
+
+        for (offset in doc.onionPreviousCount.coerceIn(0, 3) downTo 1) {
+            appendFrame(doc.currentFrame - offset, doc.onionPreviousColor,
+                doc.onionOpacity / offset.toFloat())
+        }
+        for (offset in doc.onionNextCount.coerceIn(0, 3) downTo 1) {
+            appendFrame(doc.currentFrame + offset, doc.onionNextColor,
+                doc.onionOpacity / offset.toFloat())
+        }
+        onionOverlay.setLayers(layers)
     }
 
     private fun posePoint(ev: MotionEvent, index: Int): Pair<Float, Float>? {
