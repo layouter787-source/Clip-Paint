@@ -123,7 +123,7 @@ class NewProjectActivity : Activity() {
         val top = LinearLayout(this)
         top.orientation = LinearLayout.HORIZONTAL
         top.gravity = Gravity.CENTER_VERTICAL
-        val back = IconButton(this, R.drawable.ic_back).tip("Voltar").click { finish() }
+        val back = IconButton(this, R.drawable.ic_gms_arrow_back).tip("Voltar").click { finish() }
         top.addView(back, lp(dp(44f), dp(44f)))
         top.addView(label(this, "Novo projeto", 22f, T.TEXT, true), lp(WRAP, WRAP).also { it.leftMargin = dp(10f) })
         col.addView(top)
