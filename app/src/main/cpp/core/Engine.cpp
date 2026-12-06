@@ -358,6 +358,16 @@ void Engine::touch(const TouchEvent& ev) {
     requestRender(6);
 }
 
+bool Engine::colorDrop(float screenX, float screenY) {
+    bool changed = false;
+    {
+        std::lock_guard<std::mutex> g(mtx);
+        changed = ed.colorDrop(Vec2(screenX, screenY));
+    }
+    if (changed) requestRender(12);
+    return changed;
+}
+
 void Engine::requestRender(int frames) {
     {
         std::lock_guard<std::mutex> g(m_);
