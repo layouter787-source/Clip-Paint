@@ -95,4 +95,3 @@ internal class OnionSkinOverlayView(context: Context) : View(context) {
         canvas.restoreToCount(checkpoint)
     }
 }
-}
