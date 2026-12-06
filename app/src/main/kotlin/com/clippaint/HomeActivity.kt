@@ -5,7 +5,6 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.TextUtils
 import android.view.Gravity
@@ -21,7 +20,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Tela inicial: novo projeto + projetos recentes. */
+/**
+ * Home screen for Clip Paint.
+ *
+ * A mobile-first project list: one primary create action followed by compact,
+ * full-width recent projects. It deliberately avoids desktop-style grids.
+ */
 class HomeActivity : Activity() {
     private lateinit var root: FrameLayout
     private lateinit var content: LinearLayout
@@ -29,19 +33,28 @@ class HomeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         edgeToEdge()
-        root = FrameLayout(this)
-        root.setBackgroundColor(T.BG)
-        val scroll = ScrollView(this)
-        scroll.isVerticalScrollBarEnabled = false
-        content = LinearLayout(this)
-        content.orientation = LinearLayout.VERTICAL
+
+        root = FrameLayout(this).apply { setBackgroundColor(T.BG) }
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            clipToPadding = false
+            isFillViewport = true
+        }
+        content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+        }
         scroll.addView(content, FrameLayout.LayoutParams(MATCH, WRAP))
         root.addView(scroll, FrameLayout.LayoutParams(MATCH, MATCH))
         setContentView(root)
+
         root.setOnApplyWindowInsetsListener { _, insets ->
             content.setPadding(
-                dp(20f) + insets.sysLeft(), dp(16f) + insets.sysTop(),
-                dp(20f) + insets.sysRight(), dp(32f) + insets.sysBottom()
+                dp(20f) + insets.sysLeft(),
+                dp(18f) + insets.sysTop(),
+                dp(20f) + insets.sysRight(),
+                dp(28f) + insets.sysBottom()
             )
             insets
         }
@@ -55,188 +68,243 @@ class HomeActivity : Activity() {
 
     private fun refresh() {
         content.removeAllViews()
-        content.addView(header())
-        content.addView(heroCard())
+        content.addView(header(), lp(MATCH, WRAP))
+        content.addView(createProjectCard(), lp(MATCH, dp(92f)).also {
+            it.topMargin = dp(26f)
+        })
+
         val projects = ProjectStore.list(this)
-        val title = label(this, "Projetos", 18f, T.TEXT, true)
-        val tp = lp(MATCH, WRAP)
-        tp.topMargin = dp(28f)
-        tp.bottomMargin = dp(12f)
-        content.addView(title, tp)
+        content.addView(sectionHeader(projects.size), lp(MATCH, WRAP).also {
+            it.topMargin = dp(30f)
+            it.bottomMargin = dp(12f)
+        })
+
         if (projects.isEmpty()) {
-            content.addView(emptyState())
+            content.addView(emptyState(), lp(MATCH, WRAP))
         } else {
-            val cols = if (resources.configuration.screenWidthDp >= 720) 3 else 2
-            var i = 0
-            while (i < projects.size) {
-                val row = LinearLayout(this)
-                row.orientation = LinearLayout.HORIZONTAL
-                for (c in 0 until cols) {
-                    val cell = FrameLayout(this)
-                    val p = lpw(0, WRAP, 1f)
-                    p.rightMargin = if (c < cols - 1) dp(12f) else 0
-                    p.bottomMargin = dp(14f)
-                    if (i + c < projects.size) cell.addView(projectCard(projects[i + c]))
-                    row.addView(cell, p)
-                }
-                content.addView(row, lp(MATCH, WRAP))
-                i += cols
+            projects.forEachIndexed { index, project ->
+                content.addView(projectRow(project), lp(MATCH, dp(86f)).also {
+                    if (index > 0) it.topMargin = dp(8f)
+                })
             }
         }
     }
 
     private fun header(): View {
-        val row = LinearLayout(this)
-        row.orientation = LinearLayout.HORIZONTAL
-        row.gravity = Gravity.CENTER_VERTICAL
-        val logo = FrameLayout(this)
-        logo.background = roundBg(T.ACCENT, dp(14f).toFloat())
-        val ic = ImageView(this)
-        ic.setImageResource(R.drawable.ic_brush)
-        ic.setColorFilter(Color.WHITE)
-        logo.addView(ic, flp(dp(26f), dp(26f), Gravity.CENTER))
-        row.addView(logo, lp(dp(46f), dp(46f)))
-        val col = LinearLayout(this)
-        col.orientation = LinearLayout.VERTICAL
-        col.addView(label(this, "Clip Paint", 26f, T.TEXT, true))
-        val sub = label(this, "Animação", 13f, T.DIM)
-        col.addView(sub, lp(WRAP, WRAP).also { it.topMargin = dp(3f) })
-        val cp = lp(0, WRAP)
-        cp.weight = 1f
-        cp.leftMargin = dp(14f)
-        row.addView(col, cp)
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val mark = FrameLayout(this).apply {
+            background = roundBg(T.SURFACE3, dp(14f).toFloat())
+        }
+        val logo = ImageView(this).apply {
+            setImageResource(R.drawable.ic_gms_brush)
+            imageTintList = android.content.res.ColorStateList.valueOf(T.TEXT)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            contentDescription = "Clip Paint"
+        }
+        mark.addView(logo, flp(dp(25f), dp(25f), Gravity.CENTER))
+        row.addView(mark, lp(dp(46f), dp(46f)))
+
+        val title = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        title.addView(label(this, "Clip Paint", 22f, T.TEXT, true))
+        title.addView(label(this, "DESENHO  ·  ANIMAÇÃO 2D", 10f, T.DIM, true), lp(WRAP, WRAP).also {
+            it.topMargin = dp(4f)
+        })
+        row.addView(title, lpw(0, WRAP, 1f).also {
+            it.leftMargin = dp(13f)
+        })
         return row
     }
 
-    private fun heroCard(): View {
-        val card = LinearLayout(this)
-        card.orientation = LinearLayout.HORIZONTAL
-        card.gravity = Gravity.CENTER_VERTICAL
-        card.background = ripple(roundBg(T.SURFACE2, dp(24f).toFloat()), 0x22FFFFFF)
-        card.elevation = dp(2f).toFloat()
-        card.setPadding(dp(22f), dp(22f), dp(22f), dp(22f))
-        val circle = FrameLayout(this)
-        circle.background = ovalBg(Color.parseColor("#45484B"))
-        val ic = ImageView(this)
-        ic.setImageResource(R.drawable.ic_plus)
-        ic.setColorFilter(T.TEXT)
-        circle.addView(ic, flp(dp(30f), dp(30f), Gravity.CENTER))
-        card.addView(circle, lp(dp(56f), dp(56f)))
-        val col = LinearLayout(this)
-        col.orientation = LinearLayout.VERTICAL
-        col.addView(label(this, "Novo projeto", 20f, T.TEXT, true))
-        col.addView(label(this, "Nome, tamanho e resolução", 13f, T.DIM), lp(WRAP, WRAP).also { it.topMargin = dp(4f) })
-        val cp = lp(0, WRAP)
-        cp.weight = 1f
-        cp.leftMargin = dp(16f)
-        card.addView(col, cp)
-        val go = ImageView(this)
-        go.setImageResource(R.drawable.ic_back)
-        go.rotation = 180f
-        go.setColorFilter(T.TEXT)
-        card.addView(go, lp(dp(24f), dp(24f)))
-        card.setOnClickListener { startActivity(Intent(this, NewProjectActivity::class.java)) }
-        val lpp = lp(MATCH, WRAP)
-        lpp.topMargin = dp(24f)
-        card.layoutParams = lpp
+    private fun createProjectCard(): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
+            background = ripple(roundBg(T.SURFACE2, dp(18f).toFloat()), 0x22FFFFFF)
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Criar novo projeto"
+            setOnClickListener {
+                startActivity(Intent(this@HomeActivity, NewProjectActivity::class.java))
+            }
+        }
+
+        val plusBox = FrameLayout(this).apply {
+            background = roundBg(T.ACCENT, dp(13f).toFloat())
+        }
+        val plus = ImageView(this).apply {
+            setImageResource(R.drawable.ic_gms_add)
+            imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+        }
+        plusBox.addView(plus, flp(dp(24f), dp(24f), Gravity.CENTER))
+        card.addView(plusBox, lp(dp(48f), dp(48f)))
+
+        val copy = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        copy.addView(label(this, "Criar projeto", 16f, T.TEXT, true))
+        copy.addView(label(this, "Começar uma nova tela", 12f, T.DIM), lp(WRAP, WRAP).also {
+            it.topMargin = dp(5f)
+        })
+        card.addView(copy, lpw(0, WRAP, 1f).also {
+            it.leftMargin = dp(14f)
+        })
+
+        val chevron = ImageView(this).apply {
+            setImageResource(R.drawable.ic_gms_add)
+            rotation = 0f
+            imageTintList = android.content.res.ColorStateList.valueOf(T.DIM)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            alpha = 0.65f
+        }
+        card.addView(chevron, lp(dp(22f), dp(22f)))
         return card
+    }
+
+    private fun sectionHeader(count: Int): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        row.addView(label(this, "Projetos recentes", 16f, T.TEXT, true),
+            lpw(0, WRAP, 1f))
+        val caption = when (count) {
+            0 -> "0 projetos"
+            1 -> "1 projeto"
+            else -> "$count projetos"
+        }
+        row.addView(label(this, caption, 11f, T.DIM))
+        return row
     }
 
     private fun emptyState(): View {
-        val box = LinearLayout(this)
-        box.orientation = LinearLayout.VERTICAL
-        box.gravity = Gravity.CENTER
-        box.background = roundBg(T.SURFACE, dp(24f).toFloat())
-        box.setPadding(dp(20f), dp(40f), dp(20f), dp(40f))
-        val ic = ImageView(this)
-        ic.setImageResource(R.drawable.ic_gallery)
-        ic.setColorFilter(T.DIM)
-        box.addView(ic, lp(dp(44f), dp(44f)))
-        val t = label(this, "Nenhum projeto ainda", 15f, T.TEXT, true)
-        box.addView(t, lp(WRAP, WRAP).also { it.topMargin = dp(12f) })
-        val s = label(this, "Toque em “Novo projeto” para começar a desenhar.", 13f, T.DIM)
-        s.gravity = Gravity.CENTER
-        box.addView(s, lp(WRAP, WRAP).also { it.topMargin = dp(6f) })
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(20f), dp(32f), dp(20f), dp(32f))
+            background = roundBg(T.SURFACE, dp(18f).toFloat())
+        }
+        val icon = ImageView(this).apply {
+            setImageResource(R.drawable.ic_gms_folder_open)
+            imageTintList = android.content.res.ColorStateList.valueOf(T.DIM)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+        }
+        box.addView(icon, lp(dp(38f), dp(38f)))
+        box.addView(label(this, "Ainda não há projetos", 14f, T.TEXT, true),
+            lp(WRAP, WRAP).also { it.topMargin = dp(10f) })
+        val hint = label(this, "O teu trabalho vai aparecer aqui.", 12f, T.DIM)
+        hint.gravity = Gravity.CENTER
+        box.addView(hint, lp(WRAP, WRAP).also { it.topMargin = dp(5f) })
         return box
     }
 
-    private fun projectCard(p: Project): View {
-        val card = LinearLayout(this)
-        card.orientation = LinearLayout.VERTICAL
-        card.background = ripple(roundBg(T.SURFACE, dp(22f).toFloat()))
-        card.setPadding(dp(10f), dp(10f), dp(10f), dp(12f))
+    private fun projectRow(project: Project): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10f), dp(9f), dp(6f), dp(9f))
+            background = ripple(roundBg(T.SURFACE, dp(16f).toFloat()), 0x22FFFFFF)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { openProject(project) }
+        }
 
-        val thumbBox = FrameLayout(this)
-        thumbBox.background = roundBg(T.SURFACE3, dp(14f).toFloat())
-        val img = ImageView(this)
-        img.scaleType = ImageView.ScaleType.FIT_CENTER
-        val tf = p.thumb(this)
-        if (tf.exists()) {
-            try {
-                img.setImageBitmap(BitmapFactory.decodeFile(tf.path))
-            } catch (e: Exception) {
-                img.setImageResource(R.drawable.ic_image)
+        val thumb = FrameLayout(this).apply {
+            background = roundBg(T.SURFACE3, dp(11f).toFloat())
+        }
+        val image = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            contentDescription = "Miniatura de ${project.name}"
+        }
+        val thumbnailFile = project.thumb(this)
+        if (thumbnailFile.isFile) {
+            val bitmap = runCatching { BitmapFactory.decodeFile(thumbnailFile.absolutePath) }.getOrNull()
+            if (bitmap != null) {
+                image.setImageBitmap(bitmap)
+            } else {
+                image.setImageResource(R.drawable.ic_gms_brush)
+                image.imageTintList = android.content.res.ColorStateList.valueOf(T.DIM)
             }
-            img.setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
         } else {
-            img.setImageResource(R.drawable.ic_image)
-            img.setColorFilter(T.DIM)
-            img.setPadding(dp(40f), dp(40f), dp(40f), dp(40f))
+            image.setImageResource(R.drawable.ic_gms_brush)
+            image.imageTintList = android.content.res.ColorStateList.valueOf(T.DIM)
+            image.setPadding(dp(18f), dp(18f), dp(18f), dp(18f))
         }
-        thumbBox.addView(img, FrameLayout.LayoutParams(MATCH, MATCH))
-        val more = IconButton(this, R.drawable.ic_more, 36f, 20f).tip("Mais opções")
-        more.background = ripple(ovalBg(Color.parseColor("#CC0E1014")))
-        more.setOnClickListener { showMenu(more, p) }
-        thumbBox.addView(more, flp(dp(36f), dp(36f), Gravity.TOP or Gravity.END).also { it.setMargins(0, dp(6f), dp(6f), 0) })
-        card.addView(thumbBox, lp(MATCH, dp(150f)))
+        thumb.addView(image, FrameLayout.LayoutParams(MATCH, MATCH))
+        row.addView(thumb, lp(dp(66f), dp(66f)))
 
-        val name = label(this, p.name, 14f, T.TEXT, true)
-        name.maxLines = 1
-        name.ellipsize = TextUtils.TruncateAt.END
-        card.addView(name, lp(MATCH, WRAP).also { it.topMargin = dp(10f) })
-        val info = label(this, "${p.w}×${p.h} px · ${p.dpi} dpi", 12f, T.DIM)
-        card.addView(info, lp(MATCH, WRAP).also { it.topMargin = dp(4f) })
-        val date = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(p.modified))
-        card.addView(label(this, date, 11f, T.DIM), lp(MATCH, WRAP).also { it.topMargin = dp(2f) })
-
-        card.setOnClickListener {
-            startActivity(Intent(this, EditorActivity::class.java).putExtra("id", p.id))
+        val details = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        return card
+        val name = label(this, project.name, 14f, T.TEXT, true).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        details.addView(name, lp(MATCH, WRAP))
+        val dimensions = label(this, "${project.w} × ${project.h} px  ·  ${project.dpi} dpi", 11f, T.DIM)
+        details.addView(dimensions, lp(MATCH, WRAP).also { it.topMargin = dp(4f) })
+        val modified = SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()).format(Date(project.modified))
+        details.addView(label(this, "Editado ${modified}", 10f, T.DIM),
+            lp(MATCH, WRAP).also { it.topMargin = dp(3f) })
+        row.addView(details, lpw(0, WRAP, 1f).also {
+            it.leftMargin = dp(12f)
+            it.rightMargin = dp(4f)
+        })
+
+        val more = IconButton(this, R.drawable.ic_gms_more_vert, 38f, 22f)
+            .tip("Mais opções")
+        more.setOnClickListener { showMenu(more, project) }
+        row.addView(more, lp(dp(38f), dp(42f)))
+        return row
     }
 
-    private fun showMenu(anchor: View, p: Project) {
-        val m = PopupMenu(this, anchor)
-        m.menu.add(0, 1, 0, "Renomear")
-        m.menu.add(0, 2, 1, "Duplicar")
-        m.menu.add(0, 3, 2, "Excluir")
-        m.setOnMenuItemClickListener { item ->
+    private fun openProject(project: Project) {
+        startActivity(Intent(this, EditorActivity::class.java).putExtra("id", project.id))
+    }
+
+    private fun showMenu(anchor: View, project: Project) {
+        val menu = PopupMenu(this, anchor)
+        menu.menu.add(0, 1, 0, "Renomear")
+        menu.menu.add(0, 2, 1, "Duplicar")
+        menu.menu.add(0, 3, 2, "Excluir")
+        menu.setOnMenuItemClickListener { item ->
             when (item.itemId) {
-                1 -> rename(p)
+                1 -> rename(project)
                 2 -> {
-                    ProjectStore.duplicate(this, p)
+                    ProjectStore.duplicate(this, project)
                     refresh()
                 }
-                3 -> confirmDelete(p)
+                3 -> confirmDelete(project)
             }
             true
         }
-        m.show()
+        menu.show()
     }
 
-    private fun rename(p: Project) {
-        val input = EditText(this)
-        input.setText(p.name)
-        input.setSelectAllOnFocus(true)
-        input.setTextColor(T.TEXT)
+    private fun rename(project: Project) {
+        val input = EditText(this).apply {
+            setText(project.name)
+            setSelectAllOnFocus(true)
+            setTextColor(T.TEXT)
+        }
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
             .setTitle("Renomear projeto")
             .setView(input)
-            .setPositiveButton("Salvar") { _, _ ->
-                val n = input.text.toString().trim()
-                if (n.isNotEmpty()) {
-                    p.name = n
-                    ProjectStore.save(this, p)
+            .setPositiveButton("Guardar") { _, _ ->
+                val nextName = input.text.toString().trim()
+                if (nextName.isNotEmpty()) {
+                    project.name = nextName
+                    ProjectStore.save(this, project)
                     refresh()
                 }
             }
@@ -244,12 +312,12 @@ class HomeActivity : Activity() {
             .show()
     }
 
-    private fun confirmDelete(p: Project) {
+    private fun confirmDelete(project: Project) {
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle("Excluir projeto?")
-            .setMessage("“${p.name}” será removido permanentemente.")
-            .setPositiveButton("Excluir") { _, _ ->
-                ProjectStore.delete(this, p)
+            .setTitle("Eliminar projeto?")
+            .setMessage("${project.name} será removido.")
+            .setPositiveButton("Eliminar") { _, _ ->
+                ProjectStore.delete(this, project)
                 refresh()
             }
             .setNegativeButton("Cancelar", null)
