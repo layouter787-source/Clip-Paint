@@ -1012,48 +1012,62 @@ class DreamsStudioActivity : Activity() {
         val clip = doc.selectedClip
         if (clip == null) {
             doc.addClip(ClipKind.FLIPBOOK)
+            frameSequence.ensureDuration(doc.duration)
             commitStudioHistory()
             refresh()
             return
         }
         if (clip.kind != ClipKind.FLIPBOOK) { toast("Seleciona um Flipbook"); return }
         val insert = doc.localFrame(clip) + 1
+        val globalInsert = clip.start + insert
+        // A normal Add inserts a genuinely blank drawing, not a hidden duplicate of the previous cel.
+        frameSequence.insertBlank(globalInsert)
         clip.frames.toList().sortedByDescending { it.first }.forEach { (index, strokes) ->
             if (index >= insert) { clip.frames.remove(index); clip.frames[index + 1] = strokes }
         }
         clip.duration += 1
-        doc.duration = max(doc.duration, clip.start + clip.duration)
-        doc.currentFrame = clip.start + insert
+        doc.duration = max(doc.duration + 1, clip.start + clip.duration)
+        frameSequence.ensureDuration(doc.duration)
+        doc.currentFrame = globalInsert.coerceIn(0, doc.duration - 1)
         commitStudioHistory()
         refresh()
     }
+
     private fun duplicateFrame() {
         val clip = doc.selectedClip
         if (clip == null || clip.kind != ClipKind.FLIPBOOK) { toast("Seleciona um Flipbook"); return }
         val local = doc.localFrame(clip)
-        val copy = clip.frames[local]?.map { StudioStroke(it.color, it.width, it.points.toMutableList()) }?.toMutableList() ?: mutableListOf()
         val insert = local + 1
+        val globalInsert = clip.start + insert
+        frameSequence.insertDuplicate(globalInsert, doc.currentFrame)
+        val copy = clip.frames[local]?.map { StudioStroke(it.color, it.width, it.points.toMutableList()) }?.toMutableList() ?: mutableListOf()
         clip.frames.toList().sortedByDescending { it.first }.forEach { (index, strokes) ->
             if (index >= insert) { clip.frames.remove(index); clip.frames[index + 1] = strokes }
         }
         clip.frames[insert] = copy
         clip.duration += 1
-        doc.duration = max(doc.duration, clip.start + clip.duration)
-        doc.currentFrame = clip.start + insert
+        doc.duration = max(doc.duration + 1, clip.start + clip.duration)
+        frameSequence.ensureDuration(doc.duration)
+        doc.currentFrame = globalInsert.coerceIn(0, doc.duration - 1)
         commitStudioHistory()
         refresh()
     }
+
     private fun deleteFrame() {
         val clip = doc.selectedClip
         if (clip == null || clip.kind != ClipKind.FLIPBOOK) { toast("Seleciona um Flipbook"); return }
         if (clip.duration <= 1) { toast("O Flipbook precisa de pelo menos um frame"); return }
         val local = doc.localFrame(clip)
+        val globalFrame = clip.start + local
+        frameSequence.remove(globalFrame)
         clip.frames.remove(local)
         clip.frames.toList().sortedBy { it.first }.forEach { (index, strokes) ->
             if (index > local) { clip.frames.remove(index); clip.frames[index - 1] = strokes }
         }
         clip.duration -= 1
-        doc.currentFrame = (clip.start + local - 1).coerceAtLeast(clip.start)
+        doc.duration = max(1, doc.duration - 1)
+        frameSequence.ensureDuration(doc.duration)
+        doc.currentFrame = (clip.start + local - 1).coerceAtLeast(clip.start).coerceAtMost(doc.duration - 1)
         commitStudioHistory()
         refresh()
     }
