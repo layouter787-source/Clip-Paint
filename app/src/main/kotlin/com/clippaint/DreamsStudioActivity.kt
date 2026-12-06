@@ -127,6 +127,9 @@ class DreamsStudioActivity : Activity() {
     private lateinit var miniLockButton: ImageButton
     private lateinit var sourceProject: Project
     private var nativeFrame = -1
+    private var nativeFrameClipId = -1L
+    private var nativeFrameLocalFrame = -1
+    private var loadedNativeClipId = -1L
     private var forceFrameReload = false
     private val frameThumbnails = LinkedHashMap<String, Bitmap>()
     private var nativeFrameRevision = -1L
@@ -225,7 +228,7 @@ class DreamsStudioActivity : Activity() {
             doc.currentFrame = 0
             doc.addClip(ClipKind.FLIPBOOK)
             doc.selectedClip?.duration = doc.duration
-            frameSequence.ensureDuration(doc.duration)
+            doc.selectedClip?.let { frameSequence.ensureDuration(it.id, it.duration) }
         }
         indexNativeFrameFiles()
         loadFrameThumbnails()
@@ -513,14 +516,19 @@ class DreamsStudioActivity : Activity() {
             setBackgroundColor(Color.rgb(22, 23, 24))
         }
         timeline = StudioTimeline(this, doc, { track, clip, frame ->
+            if (!saveNativeFrame()) {
+                toast("Não foi possível guardar o desenho atual.")
+                return@StudioTimeline
+            }
             doc.selectedTrack = track
             doc.selectedClipId = clip?.id ?: -1L
             doc.currentFrame = frame.coerceIn(0, doc.duration - 1)
+            clip?.let { frameSequence.ensureDuration(it.id, it.duration) }
             refresh()
         }, { clip ->
             if (doc.selectedIds.contains(clip.id)) doc.selectedIds.remove(clip.id) else doc.selectedIds.add(clip.id)
             refresh()
-        }, { frame -> thumbnailForFrame(frame) })
+        }, { clipId, localFrame -> thumbnailForFrame(clipId, localFrame) })
         timelineScroll.addView(timeline)
 
         timelineVerticalScroll = ScrollView(this).apply {
@@ -847,7 +855,7 @@ class DreamsStudioActivity : Activity() {
         miniFlipbookImages.forEachIndexed { index, image ->
             val frame = frames[index]
             val inClip = frame in clip.start until clip.start + clip.duration
-            image.setImageBitmap(if (inClip) thumbnailForFrame(frame) else null)
+            image.setImageBitmap(if (inClip) thumbnailForFrame(clip.id, frame - clip.start) else null)
             image.alpha = if (index == 1) 1f else 0.78f
             miniFlipbookFrameLabels.getOrNull(index)?.text = if (inClip) "${frame + 1}" else "—"
             miniFlipbookBody.getChildAt(index)?.background = bg(
@@ -1044,7 +1052,7 @@ class DreamsStudioActivity : Activity() {
         val clip = doc.selectedClip
         if (clip == null) {
             doc.addClip(ClipKind.FLIPBOOK)
-            frameSequence.ensureDuration(doc.duration)
+            frameSequence.ensureDuration(clip.id, clip.duration)
             commitStudioHistory()
             refresh()
             return
@@ -1055,13 +1063,13 @@ class DreamsStudioActivity : Activity() {
         val insert = doc.localFrame(clip) + 1
         val globalInsert = clip.start + insert
         // A normal Add inserts a genuinely blank drawing, not a hidden duplicate of the previous cel.
-        frameSequence.insertBlank(globalInsert)
+        frameSequence.insertBlank(clip.id, insert)
         clip.frames.toList().sortedByDescending { it.first }.forEach { (index, strokes) ->
             if (index >= insert) { clip.frames.remove(index); clip.frames[index + 1] = strokes }
         }
         clip.duration += 1
         doc.duration = max(doc.duration + 1, clip.start + clip.duration)
-        frameSequence.ensureDuration(doc.duration)
+        frameSequence.ensureDuration(clip.id, clip.duration)
         doc.currentFrame = globalInsert.coerceIn(0, doc.duration - 1)
         commitStudioHistory()
         refresh()
@@ -1074,7 +1082,7 @@ class DreamsStudioActivity : Activity() {
         val local = doc.localFrame(clip)
         val insert = local + 1
         val globalInsert = clip.start + insert
-        frameSequence.insertDuplicate(globalInsert, doc.currentFrame)
+        frameSequence.insertDuplicate(clip.id, globalInsert - clip.start, local)
         val copy = clip.frames[local]?.map { StudioStroke(it.color, it.width, it.points.toMutableList()) }?.toMutableList() ?: mutableListOf()
         clip.frames.toList().sortedByDescending { it.first }.forEach { (index, strokes) ->
             if (index >= insert) { clip.frames.remove(index); clip.frames[index + 1] = strokes }
@@ -1095,7 +1103,7 @@ class DreamsStudioActivity : Activity() {
         if (!saveNativeFrame()) { toast("Não foi possível guardar o frame atual."); return }
         val local = doc.localFrame(clip)
         val globalFrame = clip.start + local
-        frameSequence.remove(globalFrame)
+        frameSequence.remove(clip.id, local)
         clip.frames.remove(local)
         clip.frames.toList().sortedBy { it.first }.forEach { (index, strokes) ->
             if (index > local) { clip.frames.remove(index); clip.frames[index - 1] = strokes }
@@ -1273,8 +1281,12 @@ class DreamsStudioActivity : Activity() {
     }
 
     private fun indexNativeFrameFiles() {
-        frameSequence.initializeLegacy(doc.duration)
-        frameSequence.ensureDuration(doc.duration)
+        doc.tracks.flatMap { it.clips }
+            .filter { it.kind == ClipKind.FLIPBOOK }
+            .forEach { clip -> frameSequence.ensureDuration(clip.id, clip.duration) }
+        doc.selectedClip?.takeIf { it.kind == ClipKind.FLIPBOOK }?.let { clip ->
+            frameSequence.initializeLegacy(clip.id, clip.duration)
+        }
     }
 
     private fun loadFrameThumbnails() {
@@ -1352,11 +1364,12 @@ class DreamsStudioActivity : Activity() {
         return decoded
     }
 
-    private fun thumbnailForFrame(frame: Int): Bitmap? {
-        if (frame == doc.currentFrame && frame == nativeFrame) {
+    private fun thumbnailForFrame(clipId: Long, localFrame: Int): Bitmap? {
+        if (clipId == nativeFrameClipId && localFrame == nativeFrameLocalFrame &&
+            nativeFrame == doc.currentFrame) {
             liveFrameThumbnail()?.let { return it }
         }
-        val source = frameSequence.sourceFile(frame) ?: return null
+        val source = frameSequence.sourceFile(clipId, localFrame) ?: return null
         return previewBitmap(source, 112, true)
     }
 
@@ -1366,14 +1379,17 @@ class DreamsStudioActivity : Activity() {
         if (currentRevision < 0L) return false
         if (currentRevision == nativeFrameRevision) return true
 
-        val target = frameSequence.assetFileForWrite(nativeFrame)
+        val clipId = nativeFrameClipId
+        val localFrame = nativeFrameLocalFrame
+        if (clipId <= 0L || localFrame < 0) return true
+        val target = frameSequence.assetFileForWrite(clipId, localFrame)
         target.parentFile?.mkdirs()
         val path = target.absolutePath
         val saved = runCatching { Native.saveProject(path) }.getOrDefault(false)
         if (!saved) return false
 
         invalidatePreviewsFor(target)
-        frameSequence.markSaved(nativeFrame, target)
+        frameSequence.markSaved(clipId, localFrame, target)
         // Persist the stable frame-slot reference immediately; otherwise a process kill can orphan this cel.
         val metadataFile = File(File(sourceProject.dir(this), "animation"), "clip_paint_studio.json")
         metadataFile.parentFile?.mkdirs()
@@ -1879,7 +1895,7 @@ class DreamsStudioActivity : Activity() {
             .put("onionOpacity", doc.onionOpacity.toDouble())
             .put("onionPreviousColor", doc.onionPreviousColor)
             .put("onionNextColor", doc.onionNextColor)
-            .put("frameSlots", frameSequence.toJson())
+            .put("frameSheets", frameSequence.toJson())
             .put("nextId", doc.nextId)
         val selected = JSONArray()
         doc.selectedIds.forEach { selected.put(it) }
@@ -2000,7 +2016,7 @@ class DreamsStudioActivity : Activity() {
             doc.onionOpacity = root.optDouble("onionOpacity", 0.32).toFloat().coerceIn(0f, 0.8f)
             doc.onionPreviousColor = root.optInt("onionPreviousColor", Color.rgb(245, 78, 88))
             doc.onionNextColor = root.optInt("onionNextColor", Color.rgb(70, 175, 255))
-            frameSequence.restore(root.optJSONArray("frameSlots"))
+            val legacyFrameSlots = root.optJSONArray("frameSlots")
             doc.tracks.clear()
             val tracks = root.optJSONArray("tracks") ?: JSONArray()
             for (i in 0 until tracks.length()) {
