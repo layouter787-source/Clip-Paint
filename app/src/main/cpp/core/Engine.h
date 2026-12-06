@@ -37,6 +37,7 @@ public:
     void surfaceDestroyed();
     void setMargins(float top, float bottom);
     void touch(const TouchEvent& ev);
+    bool colorDrop(float screenX, float screenY);
     void requestRender(int frames = 8);
     void setAnimationPose(float x, float y, float scale, float rotationDegrees, float opacity);
     void clearAnimationPose();
