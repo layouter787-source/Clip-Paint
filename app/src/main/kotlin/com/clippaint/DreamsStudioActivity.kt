@@ -2164,9 +2164,16 @@ class DreamsStudioActivity : Activity() {
     }
 }
 
-private class StudioTimeline(ctx: Context, private val doc: StudioDocument, private val onSelect: (Int, StudioClip?, Int) -> Unit, private val onMultiSelect: (StudioClip) -> Unit, private val thumbnailForFrame: (Long, Int) -> Bitmap?) : View(ctx) {
+private class StudioTimeline(
+    ctx: Context,
+    private val doc: StudioDocument,
+    private val onSelect: (Int, StudioClip?, Int) -> Unit,
+    private val onMultiSelect: (StudioClip) -> Unit,
+    private val onTrackGutter: (Int, Int) -> Unit,
+    private val thumbnailForFrame: (Long, Int) -> Bitmap?
+) : View(ctx) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val labelWidth get() = dp(76)
+    private val labelWidth get() = dp(88)
     private val rulerHeight get() = dp(20)
     private val rowHeight get() = dp(46)
     private var frameScale = 1f
@@ -2207,10 +2214,14 @@ private class StudioTimeline(ctx: Context, private val doc: StudioDocument, priv
             p.color = if (index == doc.selectedTrack) Color.rgb(48, 50, 51) else Color.rgb(36, 37, 38)
             canvas.drawRect(0f, top.toFloat(), width.toFloat(), (top + rowHeight).toFloat(), p)
             p.color = if (index == doc.selectedTrack) Color.WHITE else Color.rgb(190, 192, 193)
-            p.textSize = dp(10).toFloat()
-            canvas.drawText(track.name.take(9), dp(7).toFloat(), (top + dp(27)).toFloat(), p)
-            p.color = if (track.visible) Color.rgb(100, 190, 140) else Color.rgb(85, 87, 89)
-            canvas.drawCircle(dp(65).toFloat(), (top + dp(24)).toFloat(), dp(3).toFloat(), p)
+            p.textSize = dp(9).toFloat()
+            canvas.drawText(track.name.take(6), dp(5).toFloat(), (top + dp(27)).toFloat(), p)
+            p.textSize = dp(12).toFloat()
+            p.color = if (track.visible) Color.rgb(115, 205, 155) else Color.rgb(90, 94, 97)
+            canvas.drawText(if (track.visible) "◉" else "○", dp(51).toFloat(), (top + dp(28)).toFloat(), p)
+            p.textSize = dp(9).toFloat()
+            p.color = if (track.locked) Color.rgb(245, 190, 95) else Color.rgb(115, 119, 122)
+            canvas.drawText(if (track.locked) "L" else "U", dp(72).toFloat(), (top + dp(27)).toFloat(), p)
             track.clips.forEach { clip ->
                 val left = labelWidth + clip.start * frameWidth
                 val right = left + max(clip.duration, 1) * frameWidth
@@ -2343,8 +2354,17 @@ private class StudioTimeline(ctx: Context, private val doc: StudioDocument, priv
                     return true
                 }
                 lastTapTime = e.eventTime
+                val trackIndex = ((e.y - rulerHeight + scrollY) / rowHeight).toInt().coerceIn(0, doc.tracks.lastIndex)
+                if (e.x < labelWidth) {
+                    val action = when {
+                        e.x < dp(42) -> 0 // select track / name
+                        e.x < dp(65) -> 1 // visibility
+                        else -> 2 // lock
+                    }
+                    onTrackGutter(trackIndex, action)
+                    return true
+                }
                 val frame = ((e.x - labelWidth) / frameWidth).roundToInt().coerceIn(0, doc.duration - 1)
-                val trackIndex = ((e.y - rulerHeight) / rowHeight).toInt().coerceIn(0, doc.tracks.lastIndex)
                 val track = doc.tracks[trackIndex]
                 val clip = track.clips.lastOrNull { frame >= it.start && frame < it.start + it.duration }
                 if (e.eventTime - downTime > 500 && clip != null) onMultiSelect(clip) else onSelect(trackIndex, clip, frame)
