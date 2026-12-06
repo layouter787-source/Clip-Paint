@@ -5,12 +5,12 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * Keeps the raster exposure sheet independent from timeline positions.
+ * Raster exposure book ported from the Dreams2D ContentModel/AnimOps design.
  *
- * A null assetPath with blank=false is a held exposure: it resolves to the
- * nearest earlier drawing. A blank slot explicitly breaks that exposure.
- * When a held frame is edited, the caller asks for an edit file and the
- * sequence assigns a new, stable asset instead of overwriting its source.
+ * Every timeline clip owns an independent exposure sheet. A slot with an asset
+ * starts a new cel; an empty non-blank slot holds the preceding cel; a blank
+ * slot explicitly stops that hold. Cels have stable identities and are never
+ * overwritten when a held exposure is edited.
  */
 internal class AnimationFrameSequence(
     private val projectDirectory: File,
@@ -22,45 +22,82 @@ internal class AnimationFrameSequence(
         var blank: Boolean = false
     )
 
-    val slots = mutableListOf<Slot>()
+    private val sheets = linkedMapOf<Long, MutableList<Slot>>()
     private var nextId = System.currentTimeMillis().coerceAtLeast(1L)
 
-    fun restore(array: JSONArray?) {
-        slots.clear()
-        if (array == null) return
+    fun restore(sheetsJson: JSONObject?, legacySlots: JSONArray?, legacyClipId: Long?) {
+        sheets.clear()
         var largestId = 0L
-        for (index in 0 until array.length()) {
-            val item = array.optJSONObject(index) ?: continue
-            val id = item.optLong("id", index + 1L).coerceAtLeast(1L)
-            val path = item.optString("asset", "").takeIf { it.isNotBlank() && it != "null" }
-            slots.add(Slot(id, path, item.optBoolean("blank", false)))
-            largestId = maxOf(largestId, id)
+        if (sheetsJson != null) {
+            val keys = sheetsJson.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val clipId = key.toLongOrNull() ?: continue
+                val array = sheetsJson.optJSONArray(key) ?: continue
+                val slots = mutableListOf<Slot>()
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    val id = item.optLong("id", index + 1L).coerceAtLeast(1L)
+                    val path = item.optString("asset", "").takeIf { it.isNotBlank() && it != "null" }
+                    slots.add(Slot(id, path, item.optBoolean("blank", false)))
+                    largestId = maxOf(largestId, id)
+                }
+                sheets[clipId] = slots
+            }
+        }
+
+        // One-time migration of the previous global frameSlots format into the
+        // selected clip. Other clips must not inherit the same raster drawings.
+        if (sheets.isEmpty() && legacySlots != null && legacyClipId != null && legacyClipId > 0L) {
+            val migrated = mutableListOf<Slot>()
+            for (index in 0 until legacySlots.length()) {
+                val item = legacySlots.optJSONObject(index) ?: continue
+                val id = item.optLong("id", index + 1L).coerceAtLeast(1L)
+                val path = item.optString("asset", "").takeIf { it.isNotBlank() && it != "null" }
+                migrated.add(Slot(id, path, item.optBoolean("blank", false)))
+                largestId = maxOf(largestId, id)
+            }
+            if (migrated.isNotEmpty()) sheets[legacyClipId] = migrated
         }
         nextId = maxOf(nextId, largestId + 1L)
     }
 
-    fun toJson(): JSONArray {
-        val result = JSONArray()
-        slots.forEach { slot ->
-            result.put(
-                JSONObject()
-                    .put("id", slot.id)
-                    .put("asset", slot.assetPath ?: JSONObject.NULL)
-                    .put("blank", slot.blank)
-            )
+    fun toJson(): JSONObject {
+        val result = JSONObject()
+        sheets.forEach { (clipId, slots) ->
+            val array = JSONArray()
+            slots.forEach { slot ->
+                array.put(
+                    JSONObject()
+                        .put("id", slot.id)
+                        .put("asset", slot.assetPath ?: JSONObject.NULL)
+                        .put("blank", slot.blank)
+                )
+            }
+            result.put(clipId.toString(), array)
         }
         return result
     }
 
-    /** One-time migration from the old frame_0002.cpd naming scheme. */
-    fun initializeLegacy(duration: Int) {
-        if (slots.isNotEmpty()) {
-            ensureDuration(duration)
+    fun ensureDuration(clipId: Long, duration: Int) {
+        if (clipId <= 0L) return
+        val slots = sheets.getOrPut(clipId) { mutableListOf() }
+        val wanted = duration.coerceIn(0, 2000)
+        while (slots.size < wanted) slots.add(Slot(nextId++))
+        while (slots.size > wanted) slots.removeAt(slots.lastIndex)
+    }
+
+    /** Migrates old frame_0002.cpd projects into the first clip only. */
+    fun initializeLegacy(clipId: Long, duration: Int) {
+        if (clipId <= 0L) return
+        val existing = sheets[clipId]
+        if (!existing.isNullOrEmpty()) {
+            ensureDuration(clipId, duration)
             return
         }
-        val count = duration.coerceIn(1, 2000)
+        val slots = mutableListOf<Slot>()
         val oldFramesDirectory = File(projectDirectory, "animation/frames")
-        repeat(count) { index ->
+        repeat(duration.coerceIn(1, 2000)) { index ->
             val candidate = if (index == 0) {
                 baseProjectFile
             } else {
@@ -69,36 +106,48 @@ internal class AnimationFrameSequence(
             val path = if (candidate.isFile) storePath(candidate) else null
             slots.add(Slot(nextId++, path, false))
         }
+        sheets[clipId] = slots
     }
 
-    fun ensureDuration(duration: Int) {
-        val wanted = duration.coerceIn(1, 2000)
-        while (slots.size < wanted) slots.add(Slot(nextId++))
-        while (slots.size > wanted) slots.removeAt(slots.lastIndex)
-    }
-
-    fun insertBlank(index: Int) {
+    fun insertBlank(clipId: Long, index: Int) {
+        val slots = sheets.getOrPut(clipId) { mutableListOf() }
         val at = index.coerceIn(0, slots.size)
         slots.add(at, Slot(nextId++, null, true))
     }
 
-    /** Inserts a new exposure immediately after sourceIndex without sharing a writable file. */
-    fun insertDuplicate(index: Int, sourceIndex: Int) {
-        val source = slots.getOrNull(sourceIndex)
-        val at = index.coerceIn(0, slots.size)
-        slots.add(at, Slot(nextId++, null, source?.blank == true))
-    }
-
-    fun remove(index: Int) {
-        if (index in slots.indices && slots.size > 1) slots.removeAt(index)
-    }
-
     /**
-     * Returns the drawing visible at this time. Blank slots stop exposure
-     * inheritance; empty non-blank slots hold the previous drawing.
+     * Duplicates the actual referenced cel into an independent CPD asset,
+     * matching Dreams2D duplicate_cel semantics. Editing the new exposure
+     * can never mutate the source exposure.
      */
-    fun sourceFile(frame: Int): File? {
-        if (slots.isEmpty() || frame !in slots.indices) return null
+    fun insertDuplicate(clipId: Long, index: Int, sourceIndex: Int) {
+        val slots = sheets.getOrPut(clipId) { mutableListOf() }
+        val at = index.coerceIn(0, slots.size)
+        val source = sourceFile(clipId, sourceIndex)
+        val slot = Slot(nextId++, null, source == null)
+        if (source != null && source.isFile) {
+            val target = assetFileForWrite(clipId, at, slot)
+            target.parentFile?.mkdirs()
+            runCatching {
+                source.copyTo(target, overwrite = true)
+                slot.assetPath = storePath(target)
+                slot.blank = false
+            }.onFailure {
+                slot.blank = true
+            }
+        }
+        slots.add(at, slot)
+    }
+
+    fun remove(clipId: Long, index: Int) {
+        val slots = sheets[clipId] ?: return
+        if (index in slots.indices) slots.removeAt(index)
+    }
+
+    /** Returns the cel visible at a clip-local frame, resolving hold exposures. */
+    fun sourceFile(clipId: Long, frame: Int): File? {
+        val slots = sheets[clipId] ?: return null
+        if (frame !in slots.indices) return null
         for (index in frame downTo 0) {
             val slot = slots[index]
             if (slot.blank) return null
@@ -109,31 +158,39 @@ internal class AnimationFrameSequence(
         return null
     }
 
-    /** Returns a unique writable asset for this slot, never an inherited source. */
-    fun assetFileForWrite(frame: Int): File {
-        ensureDuration(frame + 1)
-        val slot = slots[frame]
+    /** Returns this slot's unique writable cel file; inherited sources are never returned. */
+    fun assetFileForWrite(clipId: Long, frame: Int): File {
+        ensureDuration(clipId, frame + 1)
+        val slots = sheets.getValue(clipId)
+        return assetFileForWrite(clipId, frame, slots[frame])
+    }
+
+    private fun assetFileForWrite(clipId: Long, frame: Int, slot: Slot): File {
         val ownPath = slot.assetPath
         if (!ownPath.isNullOrBlank()) {
             val ownFile = resolvePath(ownPath)
             if (ownFile.isFile) return ownFile
         }
-        val directory = File(projectDirectory, "animation/frame-assets")
-        if (!directory.exists()) directory.mkdirs()
-        return File(directory, "frame_${slot.id}.cpd")
+        return File(
+            File(projectDirectory, "animation/frame-assets/clip_$clipId"),
+            "cel_${slot.id}.cpd"
+        )
     }
 
-    fun markSaved(frame: Int, file: File) {
-        ensureDuration(frame + 1)
-        val slot = slots[frame]
+    fun markSaved(clipId: Long, frame: Int, file: File) {
+        ensureDuration(clipId, frame + 1)
+        val slot = sheets.getValue(clipId)[frame]
         slot.assetPath = storePath(file)
         slot.blank = false
     }
 
+    fun clipDuration(clipId: Long): Int = sheets[clipId]?.size ?: 0
+
     private fun storePath(file: File): String {
         val absolute = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
-        val root = runCatching { projectDirectory.canonicalPath.trimEnd(File.separatorChar) + File.separator }
-            .getOrDefault(projectDirectory.absolutePath.trimEnd(File.separatorChar) + File.separator)
+        val root = runCatching {
+            projectDirectory.canonicalPath.trimEnd(File.separatorChar) + File.separator
+        }.getOrDefault(projectDirectory.absolutePath.trimEnd(File.separatorChar) + File.separator)
         return if (absolute.startsWith(root)) absolute.substring(root.length) else absolute
     }
 
