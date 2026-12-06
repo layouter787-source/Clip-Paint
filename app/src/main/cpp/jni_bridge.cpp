@@ -7,6 +7,7 @@
 #include "ui/BrushPreview.h"
 #include "animation/StudioHistory.h"
 #include "tools/MeshRig.h"
+#include "io/IO.h"
 
 using namespace ClipPaint;
 
@@ -94,6 +95,13 @@ JF(jboolean, exportPng)(JNIEnv* env, jclass, jstring path) {
 
 JF(jboolean, saveThumbnail)(JNIEnv* env, jclass, jstring path, jint maxSize) {
     return Engine::get().saveThumbnail(toStd(env, path), maxSize) ? JNI_TRUE : JNI_FALSE;
+}
+
+JF(jboolean, saveProjectPreview)(JNIEnv* env, jclass, jstring sourcePath, jstring outputPath,
+                                 jint maxSize, jboolean withPaper) {
+    const int safeSize = clampi(maxSize, 16, 2048);
+    return ClipPaint::saveProjectPreview(toStd(env, sourcePath), toStd(env, outputPath),
+                                         safeSize, withPaper != 0) ? JNI_TRUE : JNI_FALSE;
 }
 
 JF(void, surfaceCreated)(JNIEnv* env, jclass, jobject surface) {

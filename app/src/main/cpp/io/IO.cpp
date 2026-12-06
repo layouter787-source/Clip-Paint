@@ -1,4 +1,5 @@
 #include "IO.h"
+#include "../layers/BlendMath.h"
 
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -315,6 +316,90 @@ bool loadProject(Document& doc, const std::string& path) {
     doc = std::move(tmp);
     doc.touch();
     return true;
+}
+
+
+bool saveProjectPreview(const std::string& sourcePath, const std::string& outputPath,
+                        int maxSize, bool withPaper) {
+    if (sourcePath.empty() || outputPath.empty() || maxSize < 16 ||
+        !fileExists(sourcePath)) return false;
+
+    Document doc;
+    if (!loadProject(doc, sourcePath)) return false;
+
+    const int sourceW = doc.width();
+    const int sourceH = doc.height();
+    if (sourceW <= 0 || sourceH <= 0) return false;
+
+    const float scale = std::min(1.0f, static_cast<float>(maxSize) /
+        static_cast<float>(std::max(sourceW, sourceH)));
+    const int targetW = std::max(1, static_cast<int>(sourceW * scale + 0.5f));
+    const int targetH = std::max(1, static_cast<int>(sourceH * scale + 0.5f));
+    std::vector<uint8_t> output(static_cast<size_t>(targetW) * targetH * 4, 0);
+
+    const bool drawPaper = withPaper && doc.paperVisible;
+    const float paper[4] = {
+        doc.paper.r * doc.paper.a,
+        doc.paper.g * doc.paper.a,
+        doc.paper.b * doc.paper.a,
+        doc.paper.a
+    };
+
+    for (int y = 0; y < targetH; ++y) {
+        const int y0 = y * sourceH / targetH;
+        const int y1 = std::max(y0 + 1, (y + 1) * sourceH / targetH);
+        const int stepY = std::max(1, (y1 - y0) / 3);
+        for (int x = 0; x < targetW; ++x) {
+            const int x0 = x * sourceW / targetW;
+            const int x1 = std::max(x0 + 1, (x + 1) * sourceW / targetW);
+            const int stepX = std::max(1, (x1 - x0) / 3);
+            float total[4] = {0, 0, 0, 0};
+            int samples = 0;
+
+            for (int sy = y0; sy < y1; sy += stepY) {
+                for (int sx = x0; sx < x1; sx += stepX) {
+                    float acc[4] = {
+                        drawPaper ? paper[0] : 0.0f,
+                        drawPaper ? paper[1] : 0.0f,
+                        drawPaper ? paper[2] : 0.0f,
+                        drawPaper ? paper[3] : 0.0f
+                    };
+
+                    for (const Layer& layer : doc.state.layers) {
+                        if (!layer.visible || layer.opacity <= 0.0f) continue;
+                        uint8_t pixel[4];
+                        doc.getPixel(layer, sx, sy, pixel);
+                        const float source[4] = {
+                            pixel[0] / 255.0f * layer.opacity,
+                            pixel[1] / 255.0f * layer.opacity,
+                            pixel[2] / 255.0f * layer.opacity,
+                            pixel[3] / 255.0f * layer.opacity
+                        };
+                        blendPremult(acc, source, layer.blend);
+                    }
+
+                    for (int c = 0; c < 4; ++c) total[c] += acc[c];
+                    ++samples;
+                }
+            }
+
+            if (samples <= 0) continue;
+            const float inverseSamples = 1.0f / static_cast<float>(samples);
+            const float alpha = std::clamp(total[3] * inverseSamples, 0.0f, 1.0f);
+            uint8_t* dst = &output[(static_cast<size_t>(y) * targetW + x) * 4];
+            if (alpha > 0.000001f) {
+                for (int c = 0; c < 3; ++c) {
+                    const float straight = total[c] * inverseSamples / alpha;
+                    dst[c] = static_cast<uint8_t>(std::clamp(
+                        static_cast<int>(straight * 255.0f + 0.5f), 0, 255));
+                }
+            }
+            dst[3] = static_cast<uint8_t>(std::clamp(
+                static_cast<int>(alpha * 255.0f + 0.5f), 0, 255));
+        }
+    }
+
+    return writePng(outputPath, targetW, targetH, output.data(), 0);
 }
 
 }  // namespace ClipPaint

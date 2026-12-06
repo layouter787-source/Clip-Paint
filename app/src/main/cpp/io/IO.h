@@ -12,6 +12,10 @@ bool writePng(const std::string& path, int w, int h, const uint8_t* rgba, int dp
 bool saveProject(const Document& doc, const std::string& path);
 bool loadProject(Document& doc, const std::string& path);
 
+// Renderiza uma pré-visualização PNG de um projeto sem alterar o documento ativo.
+// withPaper=false preserva transparência para composição de onion skin.
+bool saveProjectPreview(const std::string& sourcePath, const std::string& outputPath, int maxSize, bool withPaper);
+
 bool fileExists(const std::string& path);
 bool makeDirs(const std::string& path);
 bool readTextFile(const std::string& path, std::string& out);
