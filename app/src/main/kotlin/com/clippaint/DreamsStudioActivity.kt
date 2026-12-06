@@ -2535,7 +2535,7 @@ private class StudioTimeline(
                         horizontal.scrollBy(max(dp(4), (viewportX - horizontal.width + edge) / 2), 0)
                     }
                     val contentX = viewportX + (horizontal?.scrollX ?: 0)
-                    val contentY = e.y + (vertical?.scrollY ?: 0)
+                    val contentY = e.y
                     val trackIndex = ((contentY - rulerHeight) / rowHeight).toInt().coerceIn(0, doc.tracks.lastIndex)
                     val frame = ((contentX - labelWidth) / frameWidth).roundToInt().coerceIn(0, doc.duration - 1)
                     if (frame != lastScrubFrame) {
@@ -2563,7 +2563,7 @@ private class StudioTimeline(
                     return true
                 }
                 lastTapTime = e.eventTime
-                val trackIndex = ((e.y + (vertical?.scrollY ?: 0) - rulerHeight) / rowHeight).toInt().coerceIn(0, doc.tracks.lastIndex)
+                val trackIndex = ((e.y - rulerHeight) / rowHeight).toInt().coerceIn(0, doc.tracks.lastIndex)
                 if (e.x < labelWidth) {
                     val action = when {
                         e.x < dp(20) -> 0
