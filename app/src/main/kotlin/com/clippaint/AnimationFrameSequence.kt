@@ -35,11 +35,27 @@ internal class AnimationFrameSequence(
                 val clipId = key.toLongOrNull() ?: continue
                 val array = sheetsJson.optJSONArray(key) ?: continue
                 val slots = mutableListOf<Slot>()
-                for (index in 0 until array.length()) {
+                // Older builds extended every new Flipbook to 24 slots. Those
+                // trailing entries had no cel and blank=false, so they were
+                // incorrectly interpreted as held exposures. Drop only that
+                // automatic tail; explicit blank frames (blank=true) survive.
+                var effectiveLength = array.length()
+                while (effectiveLength > 1) {
+                    val tail = array.optJSONObject(effectiveLength - 1) ?: break
+                    val tailPath = tail.optString("asset", "").takeIf {
+                        it.isNotBlank() && it != "null"
+                    }
+                    if (tailPath == null && !tail.optBoolean("blank", false)) {
+                        effectiveLength--
+                    } else break
+                }
+                for (index in 0 until effectiveLength) {
                     val item = array.optJSONObject(index) ?: continue
                     val id = item.optLong("id", index + 1L).coerceAtLeast(1L)
                     val path = item.optString("asset", "").takeIf { it.isNotBlank() && it != "null" }
-                    slots.add(Slot(id, path, item.optBoolean("blank", false)))
+                    // A missing cel is an empty drawing, never an implicit hold.
+                    val blank = item.optBoolean("blank", false) || path == null
+                    slots.add(Slot(id, path, blank))
                     largestId = maxOf(largestId, id)
                 }
                 sheets[clipId] = slots
@@ -50,11 +66,22 @@ internal class AnimationFrameSequence(
         // selected clip. Other clips must not inherit the same raster drawings.
         if (sheets.isEmpty() && legacySlots != null && legacyClipId != null && legacyClipId > 0L) {
             val migrated = mutableListOf<Slot>()
-            for (index in 0 until legacySlots.length()) {
+            var effectiveLength = legacySlots.length()
+            while (effectiveLength > 1) {
+                val tail = legacySlots.optJSONObject(effectiveLength - 1) ?: break
+                val tailPath = tail.optString("asset", "").takeIf {
+                    it.isNotBlank() && it != "null"
+                }
+                if (tailPath == null && !tail.optBoolean("blank", false)) {
+                    effectiveLength--
+                } else break
+            }
+            for (index in 0 until effectiveLength) {
                 val item = legacySlots.optJSONObject(index) ?: continue
                 val id = item.optLong("id", index + 1L).coerceAtLeast(1L)
                 val path = item.optString("asset", "").takeIf { it.isNotBlank() && it != "null" }
-                migrated.add(Slot(id, path, item.optBoolean("blank", false)))
+                val blank = item.optBoolean("blank", false) || path == null
+                migrated.add(Slot(id, path, blank))
                 largestId = maxOf(largestId, id)
             }
             if (migrated.isNotEmpty()) sheets[legacyClipId] = migrated
@@ -104,7 +131,9 @@ internal class AnimationFrameSequence(
                 File(oldFramesDirectory, "frame_%04d.cpd".format(index + 1))
             }
             val path = if (candidate.isFile) storePath(candidate) else null
-            slots.add(Slot(nextId++, path, false))
+            // Missing old frame files represent empty frames; never hold the
+            // previous drawing just because a pre-created slot had no asset.
+            slots.add(Slot(nextId++, path, path == null))
         }
         sheets[clipId] = slots
     }
