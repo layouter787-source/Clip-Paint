@@ -11,7 +11,7 @@ import java.nio.ByteOrder
 class CanvasView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
     var onTouchStart: (() -> Unit)? = null
     /** Notifies overlays after native canvas navigation or drawing input. */
-    var onTouchUpdate: (() -> Unit)? = null
+    var onTouchUpdate: ((MotionEvent) -> Unit)? = null
     var animationTouchInterceptor: ((MotionEvent) -> Boolean)? = null
     private var touchBuffer = ByteBuffer.allocateDirect(64 * java.lang.Double.BYTES)
         .order(ByteOrder.nativeOrder())
@@ -39,7 +39,7 @@ class CanvasView(context: Context) : SurfaceView(context), SurfaceHolder.Callbac
                 parent?.requestDisallowInterceptTouchEvent(true)
                 onTouchStart?.invoke()
             }
-            onTouchUpdate?.invoke()
+            onTouchUpdate?.invoke(ev)
             return true
         }
         val action = ev.actionMasked
@@ -80,7 +80,7 @@ class CanvasView(context: Context) : SurfaceView(context), SurfaceHolder.Callbac
             }
         }
         Native.touch(touchBuffer, pos)
-        onTouchUpdate?.invoke()
+        onTouchUpdate?.invoke(ev)
         return true
     }
 }
