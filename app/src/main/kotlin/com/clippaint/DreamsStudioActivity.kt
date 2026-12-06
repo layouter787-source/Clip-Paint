@@ -129,6 +129,9 @@ class DreamsStudioActivity : Activity() {
     private val frameThumbnails = LinkedHashMap<String, Bitmap>()
     private var nativeFrameRevision = -1L
     private var loadedNativeFramePath: String? = null
+    private var livePreviewBitmap: Bitmap? = null
+    private var livePreviewFrame = -1
+    private var livePreviewRevision = -1L
     private var timelineLayoutDuration = -1
     private var timelineLayoutTrackCount = -1
     private lateinit var timeline: StudioTimeline
@@ -242,7 +245,13 @@ class DreamsStudioActivity : Activity() {
         }
         drawingCanvas = CanvasView(this).apply {
             onTouchStart = { if (playing) togglePlayback() }
-            onTouchUpdate = { if (::onionOverlay.isInitialized) onionOverlay.invalidate() }
+            onTouchUpdate = { event ->
+                if (::onionOverlay.isInitialized) onionOverlay.invalidate()
+                if (event.actionMasked == MotionEvent.ACTION_UP && ::miniFlipbookPanel.isInitialized && miniFlipbookVisible) {
+                    refreshMiniFlipbook()
+                    if (::timeline.isInitialized) timeline.invalidate()
+                }
+            }
             animationTouchInterceptor = { event -> handlePoseGesture(event) }
             setBackgroundColor(Color.TRANSPARENT)
         }
@@ -1155,7 +1164,30 @@ class DreamsStudioActivity : Activity() {
         }
     }
 
+    private fun liveFrameThumbnail(): Bitmap? {
+        if (nativeFrame < 0 || nativeFrame != doc.currentFrame) return null
+        val revision = runCatching { Native.docContentRevision() }.getOrDefault(-1L)
+        if (revision < 0L) return null
+        if (livePreviewFrame == nativeFrame && livePreviewRevision == revision &&
+            livePreviewBitmap != null && !livePreviewBitmap!!.isRecycled) return livePreviewBitmap
+
+        val directory = File(sourceProject.dir(this), "animation/previews")
+        if (!directory.exists()) directory.mkdirs()
+        val output = File(directory, "live_current_frame.png")
+        val saved = runCatching { Native.saveThumbnail(output.absolutePath, 112) }.getOrDefault(false)
+        if (!saved) return null
+        val decoded = runCatching { BitmapFactory.decodeFile(output.absolutePath) }.getOrNull() ?: return null
+        livePreviewBitmap?.let { if (!it.isRecycled) it.recycle() }
+        livePreviewBitmap = decoded
+        livePreviewFrame = nativeFrame
+        livePreviewRevision = revision
+        return decoded
+    }
+
     private fun thumbnailForFrame(frame: Int): Bitmap? {
+        if (frame == doc.currentFrame && frame == nativeFrame) {
+            liveFrameThumbnail()?.let { return it }
+        }
         val source = frameSequence.sourceFile(frame) ?: return null
         return previewBitmap(source, 112, true)
     }
@@ -1833,6 +1865,8 @@ class DreamsStudioActivity : Activity() {
         runCatching { Native.studioHistoryClear() }
         frameThumbnails.values.forEach { if (!it.isRecycled) it.recycle() }
         frameThumbnails.clear()
+        livePreviewBitmap?.let { if (!it.isRecycled) it.recycle() }
+        livePreviewBitmap = null
         super.onDestroy()
     }
 }
