@@ -1018,6 +1018,8 @@ class DreamsStudioActivity : Activity() {
             return
         }
         if (clip.kind != ClipKind.FLIPBOOK) { toast("Seleciona um Flipbook"); return }
+        // Persist the old playhead before inserting, or its drawing would be written into the new slot.
+        if (!saveNativeFrame()) { toast("Não foi possível guardar o frame atual."); return }
         val insert = doc.localFrame(clip) + 1
         val globalInsert = clip.start + insert
         // A normal Add inserts a genuinely blank drawing, not a hidden duplicate of the previous cel.
@@ -1036,6 +1038,7 @@ class DreamsStudioActivity : Activity() {
     private fun duplicateFrame() {
         val clip = doc.selectedClip
         if (clip == null || clip.kind != ClipKind.FLIPBOOK) { toast("Seleciona um Flipbook"); return }
+        if (!saveNativeFrame()) { toast("Não foi possível guardar o frame atual."); return }
         val local = doc.localFrame(clip)
         val insert = local + 1
         val globalInsert = clip.start + insert
@@ -1057,6 +1060,7 @@ class DreamsStudioActivity : Activity() {
         val clip = doc.selectedClip
         if (clip == null || clip.kind != ClipKind.FLIPBOOK) { toast("Seleciona um Flipbook"); return }
         if (clip.duration <= 1) { toast("O Flipbook precisa de pelo menos um frame"); return }
+        if (!saveNativeFrame()) { toast("Não foi possível guardar o frame atual."); return }
         val local = doc.localFrame(clip)
         val globalFrame = clip.start + local
         frameSequence.remove(globalFrame)
