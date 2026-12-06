@@ -917,19 +917,27 @@ class DreamsStudioActivity : Activity() {
 
     private fun showTimelineMenu() {
         val choices = arrayOf(
+            "Adicionar frame vazio",
+            "Duplicar frame atual",
+            "Eliminar frame atual",
+            "Adicionar conteúdo ou faixa",
+            "Abrir/fechar mini Flipbook",
             "FPS: ${doc.fps}",
-            if (doc.onion) "Desativar Onion Skin" else "Ativar Onion Skin",
-            "Definições de Onion Skin",
-            "Adicionar conteúdo",
-            "Guardar projeto"
+            "Definições de Onion Skin"
         )
         AlertDialog.Builder(this).setTitle("Timeline").setItems(choices) { _, which ->
             when (which) {
-                0 -> { doc.fps = when (doc.fps) { 8 -> 12; 12 -> 24; else -> 8 }; refresh() }
-                1 -> { doc.onion = !doc.onion; commitStudioHistory(); refresh() }
-                2 -> showOnionSettings()
+                0 -> addFrame()
+                1 -> duplicateFrame()
+                2 -> deleteFrame()
                 3 -> showCreateMenu()
-                4 -> if (save()) toast("Projeto guardado")
+                4 -> toggleMiniFlipbook()
+                5 -> {
+                    doc.fps = when (doc.fps) { 8 -> 12; 12 -> 24; 24 -> 30; else -> 8 }
+                    commitStudioHistory()
+                    refresh()
+                }
+                6 -> showOnionSettings()
             }
         }.show()
     }
@@ -1044,12 +1052,15 @@ class DreamsStudioActivity : Activity() {
             when (which) {
                 0 -> {
                     doc.addClip(ClipKind.FLIPBOOK)
-                    tool = StudioTool.DRAW
                     miniFlipbookVisible = true
                     miniFlipbookPanel.visibility = View.VISIBLE
                     updateMiniFlipbookLayout()
+                    selectStudioTool(StudioTool.DRAW)
                 }
-                1 -> { doc.addClip(ClipKind.DRAWING); tool = StudioTool.DRAW }
+                1 -> {
+                    doc.addClip(ClipKind.DRAWING)
+                    selectStudioTool(StudioTool.DRAW)
+                }
                 2 -> addTextClip()
                 3 -> doc.addTrack()
             }
