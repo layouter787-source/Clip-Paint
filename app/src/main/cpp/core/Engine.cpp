@@ -6,6 +6,7 @@
 
 #include "../third_party/animbrush/include/animbrush/animbrush.hpp"
 #include "Overlay.h"
+#include "../layers/BlendMath.h"
 #include "../animation/StudioHistory.h"
 
 #define ELOGI(...) __android_log_print(ANDROID_LOG_INFO, "ClipPaint", __VA_ARGS__)
@@ -194,33 +195,74 @@ bool Engine::exportPng(const std::string& path) {
 
 bool Engine::saveThumbnail(const std::string& path, int maxSize) {
     std::lock_guard<std::mutex> g(mtx);
-    const int W = ed.doc.width(), H = ed.doc.height();
-    std::vector<uint8_t> px;
-    ed.doc.compositeAll(px, ed.doc.paperVisible);
-    const float s = (float)maxSize / (float)std::max(W, H);
-    const int tw = std::max(1, (int)(W * std::min(1.0f, s))), th = std::max(1, (int)(H * std::min(1.0f, s)));
-    std::vector<uint8_t> out((size_t)tw * th * 4);
+    const Document& doc = ed.doc;
+    const int W = doc.width(), H = doc.height();
+    if (path.empty() || W <= 0 || H <= 0 || maxSize < 16) return false;
+
+    const float scale = std::min(1.0f, static_cast<float>(maxSize) /
+        static_cast<float>(std::max(W, H)));
+    const int tw = std::max(1, static_cast<int>(W * scale + 0.5f));
+    const int th = std::max(1, static_cast<int>(H * scale + 0.5f));
+    std::vector<uint8_t> out(static_cast<size_t>(tw) * th * 4, 0);
+
+    const bool drawPaper = doc.paperVisible;
+    const float paper[4] = {
+        doc.paper.r * doc.paper.a,
+        doc.paper.g * doc.paper.a,
+        doc.paper.b * doc.paper.a,
+        doc.paper.a
+    };
+
+    // Downsample directly from tiles. Do not allocate a full-resolution composite
+    // just to create a tiny 112px preview.
     for (int y = 0; y < th; ++y) {
+        const int y0 = y * H / th;
+        const int y1 = std::max(y0 + 1, (y + 1) * H / th);
+        const int stepY = std::max(1, (y1 - y0) / 3);
         for (int x = 0; x < tw; ++x) {
-            const int x0 = x * W / tw, x1 = std::max(x0 + 1, (x + 1) * W / tw);
-            const int y0 = y * H / th, y1 = std::max(y0 + 1, (y + 1) * H / th);
-            float acc[4] = {0, 0, 0, 0};
-            int n = 0;
-            const int sx = std::max(1, (x1 - x0) / 3), sy = std::max(1, (y1 - y0) / 3);
-            for (int yy = y0; yy < y1; yy += sy) {
-                for (int xx = x0; xx < x1; xx += sx) {
-                    const uint8_t* p = &px[((size_t)yy * W + xx) * 4];
-                    const float a = p[3] / 255.0f;
-                    acc[0] += p[0] * a; acc[1] += p[1] * a; acc[2] += p[2] * a; acc[3] += a;
-                    ++n;
+            const int x0 = x * W / tw;
+            const int x1 = std::max(x0 + 1, (x + 1) * W / tw);
+            const int stepX = std::max(1, (x1 - x0) / 3);
+            float total[4] = {0, 0, 0, 0};
+            int samples = 0;
+
+            for (int sy = y0; sy < y1; sy += stepY) {
+                for (int sx = x0; sx < x1; sx += stepX) {
+                    float acc[4] = {
+                        drawPaper ? paper[0] : 0.0f,
+                        drawPaper ? paper[1] : 0.0f,
+                        drawPaper ? paper[2] : 0.0f,
+                        drawPaper ? paper[3] : 0.0f
+                    };
+                    for (const Layer& layer : doc.state.layers) {
+                        if (!layer.visible || layer.opacity <= 0.0f) continue;
+                        uint8_t pixel[4];
+                        doc.getPixel(layer, sx, sy, pixel);
+                        const float source[4] = {
+                            pixel[0] / 255.0f * layer.opacity,
+                            pixel[1] / 255.0f * layer.opacity,
+                            pixel[2] / 255.0f * layer.opacity,
+                            pixel[3] / 255.0f * layer.opacity
+                        };
+                        blendPremult(acc, source, layer.blend);
+                    }
+                    for (int c = 0; c < 4; ++c) total[c] += acc[c];
+                    ++samples;
                 }
             }
-            // composicao sobre cinza claro (transparencia) para a miniatura
-            const float a = acc[3] / n;
-            const float bg = 235.0f;
-            uint8_t* o = &out[((size_t)y * tw + x) * 4];
-            for (int c = 0; c < 3; ++c) o[c] = (uint8_t)clampf(acc[c] / n + bg * (1.0f - a) + 0.5f, 0, 255);
-            o[3] = 255;
+
+            if (samples <= 0) continue;
+            const float inv = 1.0f / static_cast<float>(samples);
+            const float alpha = std::clamp(total[3] * inv, 0.0f, 1.0f);
+            const float background = 235.0f;
+            uint8_t* dst = &out[(static_cast<size_t>(y) * tw + x) * 4];
+            for (int c = 0; c < 3; ++c) {
+                const float premultiplied = total[c] * inv;
+                dst[c] = static_cast<uint8_t>(std::clamp(
+                    static_cast<int>(premultiplied * 255.0f + background * (1.0f - alpha) + 0.5f),
+                    0, 255));
+            }
+            dst[3] = 255;
         }
     }
     return writePng(path, tw, th, out.data());
