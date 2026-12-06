@@ -246,9 +246,10 @@ class DreamsStudioActivity : Activity() {
         drawingCanvas = CanvasView(this).apply {
             onTouchStart = { if (playing) togglePlayback() }
             onTouchUpdate = { event ->
-                if (::onionOverlay.isInitialized) onionOverlay.invalidate()
-                if (event.actionMasked == MotionEvent.ACTION_UP && ::miniFlipbookPanel.isInitialized && miniFlipbookVisible) {
-                    refreshMiniFlipbook()
+                // The canvas transform changes on multitouch navigation, not on every paint sample.
+                if (event.pointerCount >= 2 && ::onionOverlay.isInitialized) onionOverlay.invalidate()
+                if (event.actionMasked == MotionEvent.ACTION_UP) {
+                    if (::miniFlipbookPanel.isInitialized && miniFlipbookVisible) refreshMiniFlipbook()
                     if (::timeline.isInitialized) timeline.invalidate()
                 }
             }
