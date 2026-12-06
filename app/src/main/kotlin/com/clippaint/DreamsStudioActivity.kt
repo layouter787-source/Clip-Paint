@@ -1348,7 +1348,8 @@ class DreamsStudioActivity : Activity() {
             appendFrame(doc.currentFrame + offset, doc.onionNextColor,
                 doc.onionOpacity / offset.toFloat())
         }
-        onionOverlay.setLayers(layers, currentFrameAlphaMask())
+        val activeMask = if (layers.isNotEmpty()) currentFrameAlphaMask() else null
+        onionOverlay.setLayers(layers, activeMask)
     }
 
     private fun posePoint(ev: MotionEvent, index: Int): Pair<Float, Float>? {
