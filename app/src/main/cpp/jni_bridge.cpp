@@ -97,6 +97,12 @@ JF(jboolean, saveThumbnail)(JNIEnv* env, jclass, jstring path, jint maxSize) {
     return Engine::get().saveThumbnail(toStd(env, path), maxSize) ? JNI_TRUE : JNI_FALSE;
 }
 
+JF(jboolean, saveActivePreview)(JNIEnv* env, jclass, jstring path, jint maxSize, jboolean withPaper) {
+    const int safeSize = clampi(maxSize, 16, 2048);
+    return Engine::get().saveActivePreview(toStd(env, path), safeSize, withPaper != 0)
+        ? JNI_TRUE : JNI_FALSE;
+}
+
 JF(jboolean, saveProjectPreview)(JNIEnv* env, jclass, jstring sourcePath, jstring outputPath,
                                  jint maxSize, jboolean withPaper) {
     const int safeSize = clampi(maxSize, 16, 2048);
