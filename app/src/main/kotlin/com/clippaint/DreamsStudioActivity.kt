@@ -150,7 +150,7 @@ class DreamsStudioActivity : Activity() {
     private lateinit var timelineScroll: HorizontalScrollView
     private lateinit var timelineVerticalScroll: ScrollView
     private lateinit var timelinePanel: LinearLayout
-    private var timelinePanelHeightDp = 148
+    private var timelinePanelHeightDp = 112
     private lateinit var status: TextView
     private lateinit var playbackButton: ImageButton
     private lateinit var onionButton: ImageButton
@@ -318,15 +318,6 @@ class DreamsStudioActivity : Activity() {
         meshOverlay = MeshOverlayView(this, meshModel, { applyMeshDeformation() }, { saveMesh() })
         stage.addView(meshOverlay, FrameLayout.LayoutParams(-1, -1))
 
-        status = label("", 9f, Color.rgb(224, 225, 226), true).apply {
-            setPadding(dp(9), dp(6), dp(9), dp(6))
-            background = bg(Color.rgb(25, 26, 27), 14)
-            elevation = dp(4).toFloat()
-        }
-        stage.addView(status, FrameLayout.LayoutParams(WRAP, dp(26), Gravity.TOP or Gravity.END).apply {
-            topMargin = dp(8); rightMargin = dp(9)
-        })
-
         // Draw & Paint: only the four requested tools. ColorDrop is the draggable active-color chip.
         val toolbarScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -383,150 +374,61 @@ class DreamsStudioActivity : Activity() {
 
         root.addView(stage, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        // Timeline header and frame lanes, kept visible at the bottom like a compact animation desk.
+        // Mobile timeline: fixed to the bottom edge, full width, never floats
+        // over the canvas and never docks vertically at the side of the screen.
         timelinePanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = bg(Color.rgb(25, 26, 27), 16)
-            setPadding(dp(6), dp(2), dp(6), dp(3))
-            elevation = dp(6).toFloat()
+            background = bg(Color.rgb(22, 23, 24), 0)
+            setPadding(dp(6), dp(3), dp(6), dp(4))
         }
-
-        // Handle: arrastar livremente e encaixar a Timeline em qualquer borda.
-        val resizeHandle = FrameLayout(this).apply {
-            setBackgroundColor(Color.rgb(25, 26, 27))
-            addView(View(this@DreamsStudioActivity).apply {
-                background = bg(Color.rgb(115, 118, 121), 4)
-            }, FrameLayout.LayoutParams(dp(48), dp(4), Gravity.CENTER))
-            var downRawX = 0f
-            var downRawY = 0f
-            var startX = 0
-            var startY = 0
-            var moved = false
-            setOnTouchListener { _, event ->
-                val lp = timelinePanel.layoutParams as? FrameLayout.LayoutParams
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        downRawX = event.rawX
-                        downRawY = event.rawY
-                        startX = lp?.leftMargin ?: dp(6)
-                        startY = lp?.topMargin ?: dp(6)
-                        moved = false
-                        true
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        val dx = (event.rawX - downRawX).roundToInt()
-                        val dy = (event.rawY - downRawY).roundToInt()
-                        if (kotlin.math.abs(dx) + kotlin.math.abs(dy) > dp(5)) moved = true
-                        if (moved) {
-                            timelineDockEdge = StudioDockEdge.FREE
-                            timelineFreeX = startX + dx
-                            timelineFreeY = startY + dy
-                            updateTimelinePanelLayout()
-                        }
-                        true
-                    }
-                    MotionEvent.ACTION_UP -> {
-                        if (moved) {
-                            val location = IntArray(2)
-                            stage.getLocationOnScreen(location)
-                            val y = (event.rawY - location[1]).roundToInt()
-                            val edge = dp(34)
-                            val currentLp = timelinePanel.layoutParams as FrameLayout.LayoutParams
-                            val panelWidth = if (currentLp.width > 0) currentLp.width else stage.width
-                            val panelHeight = if (currentLp.height > 0) currentLp.height else dp(timelinePanelHeightDp)
-                            timelineDockEdge = when {
-                                currentLp.leftMargin < edge -> StudioDockEdge.LEFT
-                                currentLp.leftMargin + panelWidth > stage.width - edge -> StudioDockEdge.RIGHT
-                                y < edge -> StudioDockEdge.TOP
-                                y > stage.height - edge || currentLp.topMargin + panelHeight > stage.height - edge -> StudioDockEdge.BOTTOM
-                                else -> StudioDockEdge.FREE
-                            }
-                            timelineFreeX = timelineFreeX.coerceIn(0, max(0, stage.width - dp(220)))
-                            timelineFreeY = timelineFreeY.coerceIn(0, max(0, stage.height - dp(112)))
-                            updateTimelinePanelLayout()
-                        }
-                        true
-                    }
-                    MotionEvent.ACTION_CANCEL -> true
-                    else -> true
-                }
-            }
-        }
-        timelinePanel.addView(resizeHandle, LinearLayout.LayoutParams(-1, dp(16)))
 
         val timelineHead = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(5), 0, dp(5), 0)
+            setPadding(dp(2), 0, dp(2), 0)
         }
-        timelineHead.addView(label("PLAY", 9f, Color.rgb(210, 212, 213), true).apply {
-            gravity = Gravity.CENTER
-        }, LinearLayout.LayoutParams(dp(42), dp(34)))
-        timelineHead.addView(iconBtn(R.drawable.ic_gms_skip_previous, "Frame anterior") {
+        status = label("", 9f, Color.rgb(205, 208, 210), true).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), 0, dp(5), 0)
+            maxLines = 1
+        }
+        timelineHead.addView(status, LinearLayout.LayoutParams(0, dp(32), 1f))
+        timelineHead.addView(iconBtn(R.drawable.ic_gms_skip_previous, "Quadro anterior", 32, 32) {
             doc.currentFrame = (doc.currentFrame - 1).coerceAtLeast(0)
             refresh()
-        }, lp(34, 34))
-        playbackButton = iconBtn(if (playing) R.drawable.ic_gms_pause else R.drawable.ic_gms_play_arrow,
-            "Reproduzir ou pausar") { togglePlayback() }
-        timelineHead.addView(playbackButton, lp(38, 34))
-        timelineHead.addView(iconBtn(R.drawable.ic_gms_skip_next, "Próximo frame") {
+        }, lp(32, 32))
+        playbackButton = iconBtn(
+            if (playing) R.drawable.ic_gms_pause else R.drawable.ic_gms_play_arrow,
+            "Reproduzir", 34, 32
+        ) { togglePlayback() }
+        timelineHead.addView(playbackButton, lp(34, 32))
+        timelineHead.addView(iconBtn(R.drawable.ic_gms_skip_next, "Próximo quadro", 32, 32) {
             doc.currentFrame = (doc.currentFrame + 1).coerceAtMost(doc.duration - 1)
             refresh()
-        }, lp(34, 34))
+        }, lp(32, 32))
         onionButton = iconBtn(
             if (doc.onion) R.drawable.ic_gms_visibility else R.drawable.ic_gms_visibility_off,
             if (doc.onion) "Desativar Onion Skin" else "Ativar Onion Skin",
-            34, 34
+            32, 32
         ) {
             doc.onion = !doc.onion
             commitStudioHistory()
             refresh()
         }
-        timelineHead.addView(onionButton, lp(34, 34))
-        timelineHead.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-
-        StudioMode.values().forEach { m ->
-            val b = TextView(this).apply {
-                text = when (m) {
-                    StudioMode.COMPOSE -> "Compose"
-                    StudioMode.PERFORM -> "Perform"
-                    StudioMode.KEYFRAME -> "Keyframe"
-                }
-                textSize = 9f
-                gravity = Gravity.CENTER
-                setPadding(dp(7), 0, dp(7), 0)
-                setTextColor(Color.rgb(226, 227, 228))
-                background = ripple(bg(Color.TRANSPARENT, 9), 0x22FFFFFF)
-                contentDescription = "Modo ${m.title}"
-                setOnClickListener {
-                    mode = m
-                    refresh()
-                    if (m != StudioMode.COMPOSE) {
-                        toast("Arrasta para mover; usa dois dedos para escala e rotação.")
-                    }
-                }
-            }
-            modeButtons[m] = b
-            timelineHead.addView(b, LinearLayout.LayoutParams(WRAP, dp(30)).apply {
-                setMargins(dp(2), 0, dp(2), 0)
-            })
-        }
-        timelineHead.addView(iconBtn(R.drawable.ic_gms_add, "Criar e gerir frames") {
+        timelineHead.addView(onionButton, lp(32, 32))
+        timelineHead.addView(iconBtn(R.drawable.ic_gms_add, "Adicionar quadro vazio", 32, 32) {
+            addFrame()
+        }, lp(32, 32))
+        timelineHead.addView(iconBtn(R.drawable.ic_gms_more_vert, "Mais opções da timeline", 32, 32) {
             showTimelineMenu()
-        }, lp(36, 34))
-        val timelineHeadScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            isVerticalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_NEVER
-            addView(timelineHead, FrameLayout.LayoutParams(WRAP, MATCH))
-        }
-        timelinePanel.addView(timelineHeadScroll, LinearLayout.LayoutParams(-1, dp(36)))
+        }, lp(32, 32))
+        timelinePanel.addView(timelineHead, LinearLayout.LayoutParams(-1, dp(34)))
 
         timelineScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = true
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
             scrollBarStyle = View.SCROLLBARS_INSIDE_OVERLAY
-            setBackgroundColor(Color.rgb(22, 23, 24))
+            setBackgroundColor(Color.rgb(27, 28, 29))
         }
         timeline = StudioTimeline(this, doc, { track, clip, frame ->
             if (!saveNativeFrame()) {
@@ -571,18 +473,14 @@ class DreamsStudioActivity : Activity() {
 
         timelineVerticalScroll = ScrollView(this).apply {
             isFillViewport = false
-            isVerticalScrollBarEnabled = true
+            isVerticalScrollBarEnabled = doc.tracks.size > 1
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
             scrollBarStyle = View.SCROLLBARS_INSIDE_OVERLAY
-            addView(timelineScroll, FrameLayout.LayoutParams(-1, dp(max(112, 25 + doc.tracks.size * 52))))
+            addView(timelineScroll, FrameLayout.LayoutParams(-1, dp(max(64, 18 + doc.tracks.size * 48))))
         }
         timelinePanel.addView(timelineVerticalScroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        stage.addView(timelinePanel, FrameLayout.LayoutParams(-1, dp(timelinePanelHeightDp),
-            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-            setMargins(dp(7), dp(3), dp(7), dp(3))
-        })
-        stage.post { updateTimelinePanelLayout() }
+        root.addView(timelinePanel, LinearLayout.LayoutParams(-1, dp(timelinePanelHeightDp)))
 
         // A pré-visualização flutuante antiga foi retirada. A timeline é a
         // única área que representa os quadros do Flipbook.
@@ -924,6 +822,9 @@ class DreamsStudioActivity : Activity() {
             "Duplicar quadro atual",
             "Eliminar quadro atual",
             "Adicionar conteúdo ou faixa",
+            "Modo: Compor",
+            "Modo: Executar",
+            "Modo: Quadro-chave",
             "FPS: ${doc.fps}",
             "Definições de Onion Skin"
         )
@@ -932,13 +833,16 @@ class DreamsStudioActivity : Activity() {
                 0 -> duplicateFrame()
                 1 -> deleteFrame()
                 2 -> showCreateMenu()
-                3 -> {
+                3 -> mode = StudioMode.COMPOSE
+                4 -> mode = StudioMode.PERFORM
+                5 -> mode = StudioMode.KEYFRAME
+                6 -> {
                     doc.fps = when (doc.fps) { 8 -> 12; 12 -> 24; 24 -> 30; else -> 8 }
                     commitStudioHistory()
-                    refresh()
                 }
-                4 -> showOnionSettings()
+                7 -> showOnionSettings()
             }
+            refresh()
         }.show()
     }
 
@@ -1792,7 +1696,7 @@ class DreamsStudioActivity : Activity() {
         }
         if (::timeline.isInitialized) {
             if (timelineLayoutDuration != doc.duration || timelineLayoutTrackCount != doc.tracks.size) {
-                val contentHeight = dp(max(80, 20 + doc.tracks.size * 46))
+                val contentHeight = dp(max(64, 18 + doc.tracks.size * 48))
                 timelineScroll.layoutParams = FrameLayout.LayoutParams(-1, contentHeight)
                 timeline.resizeForContent()
                 timelineLayoutDuration = doc.duration
