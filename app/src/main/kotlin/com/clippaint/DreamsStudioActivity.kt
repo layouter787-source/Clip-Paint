@@ -1155,10 +1155,14 @@ class DreamsStudioActivity : Activity() {
 
         val bitmap = runCatching { BitmapFactory.decodeFile(output.absolutePath) }.getOrNull() ?: return null
         frameThumbnails[key] = bitmap
-        while (frameThumbnails.size > 24) {
+        var cachedBytes = frameThumbnails.values.sumOf {
+            if (!it.isRecycled) it.allocationByteCount.toLong() else 0L
+        }
+        while (frameThumbnails.size > 24 || cachedBytes > 18L * 1024L * 1024L) {
             val oldest = frameThumbnails.entries.firstOrNull() ?: break
             frameThumbnails.remove(oldest.key)
-            // Onion overlays may still hold this bitmap; leave final reclamation to Android.
+            if (!oldest.value.isRecycled) cachedBytes -= oldest.value.allocationByteCount.toLong()
+            // Overlays and ImageViews release their references as their next frame is drawn.
         }
         return bitmap
     }
