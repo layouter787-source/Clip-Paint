@@ -369,7 +369,7 @@ class DreamsStudioActivity : Activity() {
                         MotionEvent.ACTION_MOVE -> {
                             val dx = event.rawX - downX
                             val dy = event.rawY - downY
-                            if (!dragged && hypot(dx, dy) > dp(8)) dragged = true
+                            if (!dragged && sqrt(dx * dx + dy * dy) > dp(8)) dragged = true
                             if (dragged) {
                                 val location = IntArray(2)
                                 stage.getLocationOnScreen(location)
@@ -575,7 +575,7 @@ class DreamsStudioActivity : Activity() {
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
             scrollBarStyle = View.SCROLLBARS_INSIDE_OVERLAY
-            addView(timelineScroll, FrameLayout.LayoutParams(-1, dp(max(64, 18 + doc.tracks.size * 48))))
+            addView(timelineScroll, FrameLayout.LayoutParams(-1, timeline.contentHeightPx()))
         }
         timelinePanel.addView(timelineVerticalScroll, LinearLayout.LayoutParams(-1, 0, 1f))
         stage.addView(timelinePanel, FrameLayout.LayoutParams(-1, dp(timelinePanelHeightDp), Gravity.BOTTOM))
@@ -617,7 +617,15 @@ class DreamsStudioActivity : Activity() {
                 headParams.height = dp(if (sideDock) 68 else 34)
                 timelineHead.layoutParams = headParams
             }
-            if (::timeline.isInitialized) timeline.setCompactMode(sideDock)
+            if (::timeline.isInitialized) {
+                timeline.setCompactMode(sideDock)
+                val contentHeight = timeline.contentHeightPx()
+                val scrollParams = timelineScroll.layoutParams as? FrameLayout.LayoutParams
+                if (scrollParams != null && scrollParams.height != contentHeight) {
+                    scrollParams.height = contentHeight
+                    timelineScroll.layoutParams = scrollParams
+                }
+            }
             val meta = timelineHead.getChildAt(0)
             val actions = timelineHead.getChildAt(1)
             meta.layoutParams = if (sideDock) {
