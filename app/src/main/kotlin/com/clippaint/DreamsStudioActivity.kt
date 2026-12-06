@@ -78,6 +78,11 @@ private class StudioDocument {
     var selectedTrack = 0
     var selectedClipId = -1L
     var onion = true
+    var onionPreviousCount = 1
+    var onionNextCount = 1
+    var onionOpacity = 0.32f
+    var onionPreviousColor = Color.rgb(245, 78, 88)
+    var onionNextColor = Color.rgb(70, 175, 255)
     var nextId = 2L
     val selectedIds = mutableSetOf<Long>()
     val selectedClip: StudioClip? get() = tracks.flatMap { it.clips }.firstOrNull { it.id == selectedClipId }
@@ -105,6 +110,9 @@ class DreamsStudioActivity : Activity() {
     private lateinit var miniFlipbookPanel: LinearLayout
     private lateinit var miniFlipbookBody: LinearLayout
     private val miniFlipbookImages = ArrayList<ImageView>()
+    private val miniFlipbookFrameLabels = ArrayList<TextView>()
+    private lateinit var onionOverlay: OnionSkinOverlayView
+    private lateinit var frameSequence: AnimationFrameSequence
     private var timelineDockEdge = StudioDockEdge.BOTTOM
     private var miniFlipbookDockEdge = StudioDockEdge.RIGHT
     private var timelineFreeX = 0
@@ -117,8 +125,7 @@ class DreamsStudioActivity : Activity() {
     private lateinit var miniLockButton: ImageButton
     private lateinit var sourceProject: Project
     private var nativeFrame = -1
-    private val frameExposureFiles = java.util.TreeMap<Int, String>()
-    private val frameThumbnails = LinkedHashMap<Int, Bitmap>()
+    private val frameThumbnails = LinkedHashMap<String, Bitmap>()
     private var nativeFrameRevision = -1L
     private var loadedNativeFramePath: String? = null
     private var timelineLayoutDuration = -1
@@ -182,6 +189,7 @@ class DreamsStudioActivity : Activity() {
         super.onCreate(savedInstanceState)
         val projectId = intent.getStringExtra("id")
         sourceProject = projectId?.let { ProjectStore.load(this, it) } ?: run { finish(); return }
+        frameSequence = AnimationFrameSequence(sourceProject.dir(this), sourceProject.cpd(this))
         EditorActivity.ensureNative(this)
         // One finger always paints. Two fingers are reserved for canvas pan/zoom/rotation.
         Native.setFlag(2, true)
@@ -237,6 +245,8 @@ class DreamsStudioActivity : Activity() {
             setBackgroundColor(Color.TRANSPARENT)
         }
         stage.addView(drawingCanvas, FrameLayout.LayoutParams(-1, -1))
+        onionOverlay = OnionSkinOverlayView(this)
+        stage.addView(onionOverlay, FrameLayout.LayoutParams(-1, -1))
         meshOverlay = MeshOverlayView(this, meshModel, { applyMeshDeformation() }, { saveMesh() })
         stage.addView(meshOverlay, FrameLayout.LayoutParams(-1, -1))
 
