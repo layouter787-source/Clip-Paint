@@ -264,6 +264,28 @@ class DreamsStudioActivity : Activity() {
             setBackgroundColor(Color.rgb(30, 31, 32))
             clipChildren = false
         }
+        stage.setOnDragListener { _, event ->
+            when (event.action) {
+                android.view.DragEvent.ACTION_DRAG_STARTED ->
+                    event.clipDescription?.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) == true
+                android.view.DragEvent.ACTION_DRAG_ENTERED,
+                android.view.DragEvent.ACTION_DRAG_LOCATION,
+                android.view.DragEvent.ACTION_DRAG_EXITED -> true
+                android.view.DragEvent.ACTION_DROP -> {
+                    val filled = runCatching { Native.colorDrop(event.x, event.y) }.getOrDefault(false)
+                    if (filled) {
+                        livePreviewRevision = -1L
+                        onionFrameMaskRevision = -1L
+                        refresh()
+                    } else {
+                        toast("Não foi possível preencher esta área. Verifica se o contorno está fechado e a camada desbloqueada.")
+                    }
+                    true
+                }
+                android.view.DragEvent.ACTION_DRAG_ENDED -> true
+                else -> false
+            }
+        }
         drawingCanvas = CanvasView(this).apply {
             onTouchStart = { if (playing) togglePlayback() }
             onTouchUpdate = { event ->
@@ -293,7 +315,7 @@ class DreamsStudioActivity : Activity() {
             topMargin = dp(8); rightMargin = dp(9)
         })
 
-        // Ferramentas em faixa horizontal, com ícones compactos como no editor de referência.
+        // Draw & Paint: only the four requested tools. ColorDrop is the draggable active-color chip.
         val toolbarScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -302,45 +324,47 @@ class DreamsStudioActivity : Activity() {
         val toolbar = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(7), dp(3), dp(7), dp(3))
+            setPadding(dp(8), dp(3), dp(8), dp(3))
         }
-        fun addTool(icon: Int, desc: String, active: Boolean = false, action: () -> Unit) {
-            val button = iconBtn(icon, desc, 36, 36, action)
+        fun addTool(icon: Int, desc: String, active: Boolean, action: () -> Unit, onLongPress: (() -> Unit)? = null) {
+            val button = iconBtn(icon, desc, 38, 38, action)
             button.background = ripple(
                 bg(if (active) Color.rgb(70, 73, 76) else Color.TRANSPARENT, 12),
                 0x22FFFFFF
             )
-            toolbar.addView(button, lp(36, 36))
-        }
-        addTool(R.drawable.ic_brush, "Pincel", tool == StudioTool.DRAW) {
-            tool = StudioTool.DRAW; Native.setTool(0); refresh()
-        }
-        addTool(R.drawable.ic_eraser, "Borracha", tool == StudioTool.ERASE) {
-            tool = StudioTool.ERASE; Native.setTool(1); refresh()
-        }
-        addTool(R.drawable.ic_lasso, "Seleção", tool == StudioTool.SELECT) {
-            tool = StudioTool.SELECT; Native.setTool(3); refresh()
-        }
-        addTool(R.drawable.ic_palette, "Cor do pincel") { cycleColor(); refresh() }
-        addTool(R.drawable.ic_size, "Tamanho do pincel") {
-            brushSize = when {
-                brushSize < 5f -> 8f
-                brushSize < 10f -> 14f
-                else -> 4f
+            if (onLongPress != null) button.setOnLongClickListener {
+                onLongPress()
+                true
             }
-            Native.setBrushValue(false, 0, brushSize)
-            refresh()
+            toolbar.addView(button, lp(38, 38))
         }
-        addTool(R.drawable.ic_grid, "Malha e deformação", meshVisible) { showMeshMenu() }
-        addTool(R.drawable.ic_eye, "Onion skin", doc.onion) {
-            doc.onion = !doc.onion; commitStudioHistory(); refresh()
+
+        addTool(R.drawable.ic_brush, "Pincel", tool == StudioTool.DRAW,
+            { selectStudioTool(StudioTool.DRAW) },
+            { showBrushPicker(StudioTool.DRAW) })
+        addTool(R.drawable.ic_brush_variant, "Misturar (Smudge)", tool == StudioTool.SMUDGE,
+            { selectStudioTool(StudioTool.SMUDGE) },
+            { showBrushPicker(StudioTool.SMUDGE) })
+        addTool(R.drawable.ic_eraser, "Borracha", tool == StudioTool.ERASE,
+            { selectStudioTool(StudioTool.ERASE) },
+            { showBrushPicker(StudioTool.ERASE) })
+        addTool(R.drawable.ic_grid, "Malha", meshVisible, { showMeshMenu() })
+
+        colorChip = TextView(this).apply {
+            text = "●"
+            textSize = 27f
+            gravity = Gravity.CENTER
+            setTextColor(brushColor)
+            contentDescription = "Cor ativa. Mantém premido e arrasta para o canvas para usar ColorDrop."
+            tooltipText = "ColorDrop — arrasta a cor para uma área fechada"
+            background = ripple(bg(Color.TRANSPARENT, 18), 0x22FFFFFF)
+            setOnClickListener { showColorPalette() }
+            setOnLongClickListener { view ->
+                val data = ClipData.newPlainText("Clip Paint ColorDrop", brushColor.toString())
+                view.startDragAndDrop(data, View.DragShadowBuilder(view), null, 0)
+            }
         }
-        val toolbarDivider = View(this).apply { setBackgroundColor(Color.rgb(69, 71, 73)) }
-        toolbar.addView(toolbarDivider, LinearLayout.LayoutParams(dp(1), dp(25)).apply {
-            leftMargin = dp(5); rightMargin = dp(5)
-        })
-        addTool(R.drawable.ic_star, "Criar quadro-chave") { addKeyframe() }
-        addTool(R.drawable.ic_plus, "Adicionar conteúdo") { showCreateMenu() }
+        toolbar.addView(colorChip, lp(40, 38))
         toolbarScroll.addView(toolbar)
         root.addView(toolbarScroll, LinearLayout.LayoutParams(-1, dp(44)))
 
