@@ -1551,7 +1551,7 @@ class DreamsStudioActivity : Activity() {
         }
         if (::timeline.isInitialized) {
             if (timelineLayoutDuration != doc.duration || timelineLayoutTrackCount != doc.tracks.size) {
-                val contentHeight = dp(max(112, 25 + doc.tracks.size * 52))
+                val contentHeight = dp(max(80, 20 + doc.tracks.size * 46))
                 timelineScroll.layoutParams = FrameLayout.LayoutParams(-1, contentHeight)
                 timeline.resizeForContent()
                 timelineLayoutDuration = doc.duration
@@ -1994,8 +1994,8 @@ private class StudioTimeline(ctx: Context, private val doc: StudioDocument, priv
                     val frameX = labelWidth + (clip.start + local) * frameWidth
                     val tile = RectF(frameX + dp(1).toFloat(), (top + dp(4)).toFloat(),
                         frameX + frameWidth - dp(1).toFloat(), (top + rowHeight - dp(4)).toFloat())
-                    p.color = if (clip.id == doc.selectedClipId && local == doc.currentFrame - clip.start)
-                        Color.rgb(92, 96, 99) else Color.rgb(62, 65, 67)
+                    val isCurrent = clip.id == doc.selectedClipId && local == doc.currentFrame - clip.start
+                    p.color = if (isCurrent) Color.rgb(244, 244, 242) else Color.rgb(220, 222, 222)
                     canvas.drawRoundRect(tile, dp(3).toFloat(), dp(3).toFloat(), p)
                     val preview = thumbnailForFrame(clip.start + local)
                     if (preview != null && !preview.isRecycled) {
@@ -2005,8 +2005,7 @@ private class StudioTimeline(ctx: Context, private val doc: StudioDocument, priv
                         canvas.restore()
                         p.style = Paint.Style.STROKE
                         p.strokeWidth = dp(0.8f).toFloat()
-                        p.color = if (clip.id == doc.selectedClipId && local == doc.currentFrame - clip.start)
-                            Color.rgb(245, 245, 242) else Color.rgb(52, 54, 56)
+                        p.color = if (isCurrent) Color.rgb(245, 83, 112) else Color.rgb(150, 153, 155)
                         canvas.drawRoundRect(tile, dp(3).toFloat(), dp(3).toFloat(), p)
                         p.style = Paint.Style.FILL
                     } else {
