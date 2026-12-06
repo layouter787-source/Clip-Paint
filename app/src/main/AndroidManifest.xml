@@ -20,7 +20,6 @@
         <activity
             android:name=".HomeActivity"
             android:exported="true"
-            android:screenOrientation="landscape"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -31,8 +30,7 @@
         <activity
             android:name=".NewProjectActivity"
             android:exported="false"
-            android:windowSoftInputMode="adjustPan"
-            android:screenOrientation="landscape" />
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".DreamsStudioActivity"
