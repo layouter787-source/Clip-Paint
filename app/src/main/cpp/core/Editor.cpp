@@ -70,6 +70,26 @@ void Editor::setTool(ToolId t) {
     tool = t;
 }
 
+bool Editor::colorDrop(Vec2 screen) {
+    const Vec2 d = view.toDoc(screen);
+    std::string why;
+    if (!canDraw(&why)) {
+        toast(why);
+        return false;
+    }
+    const int x = static_cast<int>(d.x);
+    const int y = static_cast<int>(d.y);
+    if (x < 0 || y < 0 || x >= doc.width() || y >= doc.height()) return false;
+
+    doc.pushUndo();
+    if (doc.floodFill(doc.state.active, x, y, color, fillTolerance, fillAllLayers, fillGrow)) {
+        addRecentColor(color);
+        return true;
+    }
+    doc.dropLastUndo();
+    return false;
+}
+
 bool Editor::canDraw(std::string* why) const {
     const Layer& l = doc.activeLayer();
     if (l.locked) { if (why) *why = "Camada bloqueada"; return false; }
