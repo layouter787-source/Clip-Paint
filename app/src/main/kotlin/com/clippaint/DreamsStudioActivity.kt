@@ -125,6 +125,7 @@ class DreamsStudioActivity : Activity() {
     private lateinit var miniLockButton: ImageButton
     private lateinit var sourceProject: Project
     private var nativeFrame = -1
+    private var forceFrameReload = false
     private val frameThumbnails = LinkedHashMap<String, Bitmap>()
     private var nativeFrameRevision = -1L
     private var loadedNativeFramePath: String? = null
@@ -1069,8 +1070,9 @@ class DreamsStudioActivity : Activity() {
             if (index > local) { clip.frames.remove(index); clip.frames[index - 1] = strokes }
         }
         clip.duration -= 1
-        doc.duration = max(1, doc.duration - 1)
+        doc.duration = max(1, doc.tracks.flatMap { it.clips }.maxOfOrNull { it.start + it.duration } ?: 1)
         frameSequence.ensureDuration(doc.duration)
+        forceFrameReload = true
         doc.currentFrame = (clip.start + local - 1).coerceAtLeast(clip.start).coerceAtMost(doc.duration - 1)
         commitStudioHistory()
         refresh()
@@ -1185,7 +1187,7 @@ class DreamsStudioActivity : Activity() {
     }
 
     private fun openNativeFrame(frame: Int) {
-        if (!::sourceProject.isInitialized || nativeFrame == frame) return
+        if (!::sourceProject.isInitialized || (nativeFrame == frame && !forceFrameReload)) return
         if (nativeFrame >= 0 && !saveNativeFrame()) {
             toast("Não foi possível guardar o frame atual; a troca foi cancelada.")
             return
@@ -1222,6 +1224,7 @@ class DreamsStudioActivity : Activity() {
         Native.setColor(brushColor)
         Native.setBrushValue(false, 0, brushSize)
         if (sourceChanged) Native.requestRender()
+        forceFrameReload = false
     }
 
     private fun refreshOnionSkin() {
