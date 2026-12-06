@@ -2,6 +2,8 @@ package com.clippaint
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipDescription
 import android.content.Context
 import android.graphics.*
 import android.os.Bundle
@@ -18,7 +20,7 @@ import java.io.File
 import kotlin.math.*
 
 private enum class StudioMode(val title: String) { COMPOSE("Compor"), PERFORM("Executar"), KEYFRAME("Quadro-chave") }
-private enum class StudioTool { DRAW, ERASE, SELECT }
+private enum class StudioTool { DRAW, SMUDGE, ERASE, SELECT }
 private enum class ClipKind { DRAWING, FLIPBOOK, TEXT }
 private enum class StudioDockEdge { FREE, LEFT, RIGHT, TOP, BOTTOM }
 private data class StudioPoint(val x: Float, val y: Float)
@@ -148,12 +150,14 @@ class DreamsStudioActivity : Activity() {
     private var timelinePanelHeightDp = 148
     private lateinit var status: TextView
     private lateinit var playbackButton: ImageButton
-    private val modeButtons = mutableMapOf<StudioMode, ImageButton>()
     private var mode = StudioMode.COMPOSE
     private var tool = StudioTool.DRAW
     private var playing = false
     private var brushColor = Color.BLACK
     private var brushSize = 4f
+    private var paintBrushIndex = -1
+    private var smudgeBrushIndex = -1
+    private lateinit var colorChip: TextView
     private var meshModel = MeshModel()
     private lateinit var meshOverlay: MeshOverlayView
     private var meshTargetKey = ""
@@ -202,7 +206,9 @@ class DreamsStudioActivity : Activity() {
         sourceProject = projectId?.let { ProjectStore.load(this, it) } ?: run { finish(); return }
         frameSequence = AnimationFrameSequence(sourceProject.dir(this), sourceProject.cpd(this))
         EditorActivity.ensureNative(this)
-        // One finger always paints. Two fingers are reserved for canvas pan/zoom/rotation.
+        paintBrushIndex = Native.currentBrush(false)
+        smudgeBrushIndex = findSmudgeBrushIndex()
+        // One finger paints or smudges. Two fingers are reserved for canvas pan/zoom/rotation.
         Native.setFlag(2, true)
         Native.animationClearAll()
         load()
