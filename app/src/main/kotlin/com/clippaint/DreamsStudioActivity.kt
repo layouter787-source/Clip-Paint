@@ -158,6 +158,8 @@ class DreamsStudioActivity : Activity() {
     private var brushSize = 4f
     private var paintBrushIndex = -1
     private var smudgeBrushIndex = -1
+    private val toolButtons = mutableMapOf<StudioTool, ImageButton>()
+    private lateinit var meshButton: ImageButton
     private lateinit var colorChip: TextView
     private var meshModel = MeshModel()
     private lateinit var meshOverlay: MeshOverlayView
@@ -327,7 +329,7 @@ class DreamsStudioActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(8), dp(3), dp(8), dp(3))
         }
-        fun addTool(icon: Int, desc: String, active: Boolean, action: () -> Unit, onLongPress: (() -> Unit)? = null) {
+        fun addTool(icon: Int, desc: String, active: Boolean, action: () -> Unit, onLongPress: (() -> Unit)? = null): ImageButton {
             val button = iconBtn(icon, desc, 38, 38, action)
             button.background = ripple(
                 bg(if (active) Color.rgb(70, 73, 76) else Color.TRANSPARENT, 12),
@@ -338,18 +340,19 @@ class DreamsStudioActivity : Activity() {
                 true
             }
             toolbar.addView(button, lp(38, 38))
+            return button
         }
 
-        addTool(R.drawable.ic_brush, "Pincel", tool == StudioTool.DRAW,
+        toolButtons[StudioTool.DRAW] = addTool(R.drawable.ic_brush, "Pincel", tool == StudioTool.DRAW,
             { selectStudioTool(StudioTool.DRAW) },
             { showBrushPicker(StudioTool.DRAW) })
-        addTool(R.drawable.ic_brush_variant, "Misturar (Smudge)", tool == StudioTool.SMUDGE,
+        toolButtons[StudioTool.SMUDGE] = addTool(R.drawable.ic_brush_variant, "Misturar (Smudge)", tool == StudioTool.SMUDGE,
             { selectStudioTool(StudioTool.SMUDGE) },
             { showBrushPicker(StudioTool.SMUDGE) })
-        addTool(R.drawable.ic_eraser, "Borracha", tool == StudioTool.ERASE,
+        toolButtons[StudioTool.ERASE] = addTool(R.drawable.ic_eraser, "Borracha", tool == StudioTool.ERASE,
             { selectStudioTool(StudioTool.ERASE) },
             { showBrushPicker(StudioTool.ERASE) })
-        addTool(R.drawable.ic_grid, "Malha", meshVisible, { showMeshMenu() })
+        meshButton = addTool(R.drawable.ic_grid, "Malha", meshVisible, { showMeshMenu() })
 
         colorChip = TextView(this).apply {
             text = "●"
@@ -1171,6 +1174,23 @@ class DreamsStudioActivity : Activity() {
         }
         refresh()
     }
+    private fun refreshToolHighlights() {
+        if (!::colorChip.isInitialized) return
+        toolButtons.forEach { (key, button) ->
+            button.background = ripple(
+                bg(if (key == tool) Color.rgb(70, 73, 76) else Color.TRANSPARENT, 12),
+                0x22FFFFFF
+            )
+        }
+        if (::meshButton.isInitialized) {
+            meshButton.background = ripple(
+                bg(if (meshVisible) Color.rgb(70, 73, 76) else Color.TRANSPARENT, 12),
+                0x22FFFFFF
+            )
+        }
+        colorChip.setTextColor(brushColor)
+    }
+
     private fun findSmudgeBrushIndex(): Int {
         return runCatching {
             for (group in Native.brushGroups(0)) {
@@ -1198,11 +1218,8 @@ class DreamsStudioActivity : Activity() {
 
         when (next) {
             StudioTool.DRAW -> {
-                if (tool == StudioTool.SMUDGE && paintBrushIndex >= 0) {
-                    Native.selectBrush(false, paintBrushIndex)
-                } else {
-                    Native.setTool(0)
-                }
+                if (paintBrushIndex >= 0) Native.selectBrush(false, paintBrushIndex)
+                else Native.setTool(0)
             }
             StudioTool.SMUDGE -> {
                 if (tool == StudioTool.DRAW) paintBrushIndex = Native.currentBrush(false)
@@ -1212,6 +1229,7 @@ class DreamsStudioActivity : Activity() {
             StudioTool.SELECT -> Native.setTool(3)
         }
         tool = next
+        refreshToolHighlights()
         Native.setColor(brushColor)
         Native.setBrushValue(next == StudioTool.ERASE, 0, brushSize)
         refresh()
@@ -1259,6 +1277,7 @@ class DreamsStudioActivity : Activity() {
                     StudioTool.SELECT -> Native.setTool(3)
                 }
                 tool = target
+                refreshToolHighlights()
                 Native.setColor(brushColor)
                 Native.setBrushValue(target == StudioTool.ERASE, 0, brushSize)
                 refresh()
@@ -1724,6 +1743,7 @@ class DreamsStudioActivity : Activity() {
         if (::onionOverlay.isInitialized) refreshOnionSkin()
         if (::status.isInitialized) status.text =
             "${mode.title}  •  ${doc.currentFrame + 1}/${doc.duration}  •  ${doc.fps} FPS"
+        refreshToolHighlights()
         if (::playbackButton.isInitialized) {
             playbackButton.setImageResource(if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
             playbackButton.contentDescription = if (playing) "Pausar" else "Reproduzir"
