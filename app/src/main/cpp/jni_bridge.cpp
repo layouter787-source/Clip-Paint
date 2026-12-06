@@ -242,6 +242,10 @@ JF(void, setTool)(JNIEnv*, jclass, jint t) {
     Engine::get().requestRender();
 }
 
+JF(jboolean, colorDrop)(JNIEnv*, jclass, jfloat x, jfloat y) {
+    return Engine::get().colorDrop(x, y) ? JNI_TRUE : JNI_FALSE;
+}
+
 JF(jint, getTool)(JNIEnv*, jclass) { LOCK(); return (jint)E.ed.tool; }
 JF(void, setColor)(JNIEnv*, jclass, jint argb) { LOCK(); E.ed.color = unpackArgb(argb); }
 JF(jint, getColor)(JNIEnv*, jclass) { LOCK(); return packArgb(E.ed.color); }
