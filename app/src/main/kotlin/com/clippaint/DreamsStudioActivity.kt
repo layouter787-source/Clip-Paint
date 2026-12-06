@@ -607,7 +607,9 @@ class DreamsStudioActivity : Activity() {
         val sideMax = max(dp(140), min(dp(260), sw - dp(12)))
         val sideMin = min(dp(168), sideMax)
         val sideWidth = (sw * 0.42f).roundToInt().coerceIn(sideMin, sideMax)
-        val horizontalHeight = dp(timelinePanelHeightDp).coerceAtMost(max(dp(88), sh - dp(12)))
+        val horizontalHeight = dp(timelinePanelHeightDp).coerceAtMost(
+            max(dp(88), sh - dp(if (timelineDockEdge == StudioDockEdge.TOP) 60 else 12))
+        )
         val params = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.LEFT)
 
         if (::timelineHead.isInitialized && timelineHead.childCount >= 2) {
@@ -649,9 +651,9 @@ class DreamsStudioActivity : Activity() {
             }
             StudioDockEdge.RIGHT -> {
                 params.width = sideWidth
-                params.height = sh - dp(12)
+                params.height = (sh - dp(58)).coerceAtLeast(dp(64))
                 params.leftMargin = sw - sideWidth - dp(6)
-                params.topMargin = dp(6)
+                params.topMargin = dp(52)
             }
             StudioDockEdge.TOP -> {
                 params.width = sw - dp(12)
