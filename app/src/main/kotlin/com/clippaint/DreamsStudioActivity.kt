@@ -132,6 +132,9 @@ class DreamsStudioActivity : Activity() {
     private var livePreviewBitmap: Bitmap? = null
     private var livePreviewFrame = -1
     private var livePreviewRevision = -1L
+    private var onionFrameMaskBitmap: Bitmap? = null
+    private var onionFrameMask = -1
+    private var onionFrameMaskRevision = -1L
     private var timelineLayoutDuration = -1
     private var timelineLayoutTrackCount = -1
     private lateinit var timeline: StudioTimeline
@@ -250,6 +253,7 @@ class DreamsStudioActivity : Activity() {
                 if (event.pointerCount >= 2 && ::onionOverlay.isInitialized) onionOverlay.invalidate()
                 if (event.actionMasked == MotionEvent.ACTION_UP) {
                     if (::miniFlipbookPanel.isInitialized && miniFlipbookVisible) refreshMiniFlipbook()
+                    if (::onionOverlay.isInitialized) refreshOnionSkin()
                     if (::timeline.isInitialized) timeline.invalidate()
                 }
             }
@@ -1270,13 +1274,39 @@ class DreamsStudioActivity : Activity() {
         forceFrameReload = false
     }
 
+    private fun currentFrameAlphaMask(): Bitmap? {
+        if (nativeFrame < 0 || nativeFrame != doc.currentFrame) return null
+        val revision = runCatching { Native.docContentRevision() }.getOrDefault(-1L)
+        if (revision < 0L) return null
+        val cached = onionFrameMaskBitmap
+        if (onionFrameMask == nativeFrame && onionFrameMaskRevision == revision &&
+            cached != null && !cached.isRecycled) return cached
+
+        val directory = File(sourceProject.dir(this), "animation/previews")
+        if (!directory.exists()) directory.mkdirs()
+        val output = File(directory, "live_current_alpha.png")
+        val rendered = runCatching {
+            Native.saveActivePreview(output.absolutePath, 768, false)
+        }.getOrDefault(false)
+        if (!rendered) return null
+        val decoded = runCatching { BitmapFactory.decodeFile(output.absolutePath) }.getOrNull() ?: return null
+
+        val previous = onionFrameMaskBitmap
+        onionOverlay.setLayers(emptyList(), decoded)
+        if (previous != null && previous !== decoded && !previous.isRecycled) previous.recycle()
+        onionFrameMaskBitmap = decoded
+        onionFrameMask = nativeFrame
+        onionFrameMaskRevision = revision
+        return decoded
+    }
+
     private fun refreshOnionSkin() {
         if (!::onionOverlay.isInitialized) return
         val clip = doc.selectedClip
         if (!doc.onion || playing || !::frameSequence.isInitialized ||
             clip == null || clip.kind != ClipKind.FLIPBOOK ||
             doc.currentFrame !in clip.start until (clip.start + clip.duration)) {
-            onionOverlay.setLayers(emptyList())
+            onionOverlay.setLayers(emptyList(), null)
             return
         }
 
@@ -1304,7 +1334,7 @@ class DreamsStudioActivity : Activity() {
             appendFrame(doc.currentFrame + offset, doc.onionNextColor,
                 doc.onionOpacity / offset.toFloat())
         }
-        onionOverlay.setLayers(layers)
+        onionOverlay.setLayers(layers, currentFrameAlphaMask())
     }
 
     private fun posePoint(ev: MotionEvent, index: Int): Pair<Float, Float>? {
@@ -1868,6 +1898,9 @@ class DreamsStudioActivity : Activity() {
         frameThumbnails.clear()
         livePreviewBitmap?.let { if (!it.isRecycled) it.recycle() }
         livePreviewBitmap = null
+        if (::onionOverlay.isInitialized) onionOverlay.setLayers(emptyList(), null)
+        onionFrameMaskBitmap?.let { if (!it.isRecycled) it.recycle() }
+        onionFrameMaskBitmap = null
         super.onDestroy()
     }
 }
