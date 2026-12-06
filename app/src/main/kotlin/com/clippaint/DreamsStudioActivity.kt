@@ -2125,11 +2125,11 @@ private class StudioTimeline(
     private val thumbnailForFrame: (Long, Int) -> Bitmap?
 ) : View(ctx) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val labelWidth get() = dp(88)
-    private val rulerHeight get() = dp(20)
-    private val rowHeight get() = dp(46)
+    private val labelWidth get() = dp(54)
+    private val rulerHeight get() = dp(18)
+    private val rowHeight get() = dp(48)
     private var frameScale = 1f
-    private val frameWidth get() = dp((44f * frameScale).roundToInt().coerceAtLeast(24))
+    private val frameWidth get() = dp((48f * frameScale).roundToInt().coerceAtLeast(28))
     private var downTime = 0L
     private var downX = 0f
     private var downY = 0f
@@ -2167,13 +2167,13 @@ private class StudioTimeline(
             canvas.drawRect(0f, top.toFloat(), width.toFloat(), (top + rowHeight).toFloat(), p)
             p.color = if (index == doc.selectedTrack) Color.WHITE else Color.rgb(190, 192, 193)
             p.textSize = dp(9).toFloat()
-            canvas.drawText(track.name.take(6), dp(5).toFloat(), (top + dp(27)).toFloat(), p)
+            canvas.drawText(track.name.take(4), dp(5).toFloat(), (top + dp(27)).toFloat(), p)
             p.textSize = dp(12).toFloat()
             p.color = if (track.visible) Color.rgb(115, 205, 155) else Color.rgb(90, 94, 97)
-            canvas.drawText(if (track.visible) "◉" else "○", dp(51).toFloat(), (top + dp(28)).toFloat(), p)
+            canvas.drawText(if (track.visible) "◉" else "○", dp(29).toFloat(), (top + dp(28)).toFloat(), p)
             p.textSize = dp(9).toFloat()
             p.color = if (track.locked) Color.rgb(245, 190, 95) else Color.rgb(115, 119, 122)
-            canvas.drawText(if (track.locked) "L" else "U", dp(72).toFloat(), (top + dp(27)).toFloat(), p)
+            canvas.drawText(if (track.locked) "L" else "U", dp(43).toFloat(), (top + dp(27)).toFloat(), p)
             track.clips.forEach { clip ->
                 val left = labelWidth + clip.start * frameWidth
                 val right = left + max(clip.duration, 1) * frameWidth
@@ -2309,8 +2309,8 @@ private class StudioTimeline(
                 val trackIndex = ((e.y - rulerHeight + scrollY) / rowHeight).toInt().coerceIn(0, doc.tracks.lastIndex)
                 if (e.x < labelWidth) {
                     val action = when {
-                        e.x < dp(42) -> 0 // select track / name
-                        e.x < dp(65) -> 1 // visibility
+                        e.x < dp(25) -> 0 // select track / name
+                        e.x < dp(39) -> 1 // visibility
                         else -> 2 // lock
                     }
                     onTrackGutter(trackIndex, action)
