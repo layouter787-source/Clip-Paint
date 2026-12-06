@@ -150,6 +150,7 @@ class DreamsStudioActivity : Activity() {
     private var timelinePanelHeightDp = 148
     private lateinit var status: TextView
     private lateinit var playbackButton: ImageButton
+    private val modeButtons = mutableMapOf<StudioMode, TextView>()
     private var mode = StudioMode.COMPOSE
     private var tool = StudioTool.DRAW
     private var playing = false
@@ -443,31 +444,58 @@ class DreamsStudioActivity : Activity() {
 
         val timelineHead = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(3), 0, dp(3), 0)
+            setPadding(dp(5), 0, dp(5), 0)
         }
-        timelineHead.addView(iconBtn(R.drawable.ic_layer_add, "Adicionar faixa") {
-            doc.addTrack(); commitStudioHistory(); refresh()
-        }, lp(38, 34))
-        timelineHead.addView(iconBtn(R.drawable.ic_minus, "Remover faixa") {
-            removeTrack(); refresh()
-        }, lp(34, 34))
-        timelineHead.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        timelineHead.addView(label("PLAY", 9f, Color.rgb(210, 212, 213), true).apply {
+            gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(dp(42), dp(34)))
         timelineHead.addView(iconBtn(R.drawable.ic_back, "Frame anterior") {
-            doc.currentFrame = (doc.currentFrame - 1).coerceAtLeast(0); refresh()
+            doc.currentFrame = (doc.currentFrame - 1).coerceAtLeast(0)
+            refresh()
         }, lp(34, 34))
         playbackButton = iconBtn(if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
             "Reproduzir ou pausar") { togglePlayback() }
         timelineHead.addView(playbackButton, lp(38, 34))
         timelineHead.addView(iconBtn(android.R.drawable.ic_media_next, "Próximo frame") {
-            doc.currentFrame = (doc.currentFrame + 1).coerceAtMost(doc.duration - 1); refresh()
+            doc.currentFrame = (doc.currentFrame + 1).coerceAtMost(doc.duration - 1)
+            refresh()
         }, lp(34, 34))
-        timelineHead.addView(iconBtn(R.drawable.ic_plus, "Adicionar frame") {
-            addFrame()
+        timelineHead.addView(iconBtn(R.drawable.ic_eye, "Alternar Onion Skin") {
+            doc.onion = !doc.onion
+            commitStudioHistory()
+            refresh()
         }, lp(34, 34))
-        timelineHead.addView(iconBtn(R.drawable.ic_duplicate, "Duplicar frame") { duplicateFrame() }, lp(34, 34))
-        timelineHead.addView(iconBtn(R.drawable.ic_trash, "Eliminar frame") { deleteFrame() }, lp(34, 34))
-        timelineHead.addView(iconBtn(R.drawable.ic_grid, "Mostrar mini Flipbook") { toggleMiniFlipbook() }, lp(32, 34))
-        timelineHead.addView(iconBtn(R.drawable.ic_more, "Opções da timeline") { showTimelineMenu() }, lp(32, 34))
+        timelineHead.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+
+        StudioMode.values().forEach { m ->
+            val b = TextView(this).apply {
+                text = when (m) {
+                    StudioMode.COMPOSE -> "Compose"
+                    StudioMode.PERFORM -> "Perform"
+                    StudioMode.KEYFRAME -> "Keyframe"
+                }
+                textSize = 9f
+                gravity = Gravity.CENTER
+                setPadding(dp(7), 0, dp(7), 0)
+                setTextColor(Color.rgb(226, 227, 228))
+                background = ripple(bg(Color.TRANSPARENT, 9), 0x22FFFFFF)
+                contentDescription = "Modo ${m.title}"
+                setOnClickListener {
+                    mode = m
+                    refresh()
+                    if (m != StudioMode.COMPOSE) {
+                        toast("Arrasta para mover; usa dois dedos para escala e rotação.")
+                    }
+                }
+            }
+            modeButtons[m] = b
+            timelineHead.addView(b, LinearLayout.LayoutParams(WRAP, dp(30)).apply {
+                setMargins(dp(2), 0, dp(2), 0)
+            })
+        }
+        timelineHead.addView(iconBtn(R.drawable.ic_plus, "Criar e gerir frames") {
+            showTimelineMenu()
+        }, lp(36, 34))
         val resizeCorner = TextView(this).apply {
             text = "◢"
             textSize = 12f
@@ -554,31 +582,6 @@ class DreamsStudioActivity : Activity() {
         stage.post { updateTimelinePanelLayout() }
 
         buildMiniFlipbookPanel()
-
-        // Modos de trabalho em ícones compactos, com rótulos acessíveis.
-        val modes = LinearLayout(this).apply {
-            gravity = Gravity.CENTER
-            setPadding(dp(8), dp(2), dp(8), dp(3))
-            setBackgroundColor(Color.rgb(18, 19, 20))
-        }
-        StudioMode.values().forEach { m ->
-            val icon = when (m) {
-                StudioMode.COMPOSE -> R.drawable.ic_brush
-                StudioMode.PERFORM -> android.R.drawable.ic_media_play
-                StudioMode.KEYFRAME -> R.drawable.ic_star
-            }
-            val b = iconBtn(icon, "Modo ${m.title}") {
-                mode = m
-                refresh()
-                if (m != StudioMode.COMPOSE) {
-                    toast("Arrasta para mover; usa dois dedos para escala e rotação. Solta para gravar o quadro-chave.")
-                }
-            }
-            modeButtons[m] = b
-            modes.addView(b, LinearLayout.LayoutParams(dp(40), dp(34)).apply {
-                setMargins(dp(3), 0, dp(3), 0)
-            })
-        }
 
         setContentView(root)
 
@@ -1432,9 +1435,14 @@ class DreamsStudioActivity : Activity() {
         }
         nativeFrame = frame
         nativeFrameRevision = Native.docContentRevision()
-        Native.setTool(when (tool) { StudioTool.DRAW -> 0; StudioTool.ERASE -> 1; StudioTool.SELECT -> 3 })
+        when (tool) {
+            StudioTool.DRAW -> Native.setTool(0)
+            StudioTool.SMUDGE -> if (smudgeBrushIndex >= 0) Native.selectBrush(false, smudgeBrushIndex) else Native.setTool(0)
+            StudioTool.ERASE -> Native.setTool(1)
+            StudioTool.SELECT -> Native.setTool(3)
+        }
         Native.setColor(brushColor)
-        Native.setBrushValue(false, 0, brushSize)
+        Native.setBrushValue(tool == StudioTool.ERASE, 0, brushSize)
         if (sourceChanged) Native.requestRender()
         forceFrameReload = false
     }
@@ -1687,7 +1695,7 @@ class DreamsStudioActivity : Activity() {
         }
         if (::drawingCanvas.isInitialized && !playing) {
             Native.setColor(brushColor)
-            Native.setBrushValue(false, 0, brushSize)
+            Native.setBrushValue(tool == StudioTool.ERASE, 0, brushSize)
             Native.requestRender()
         }
         if (::timeline.isInitialized) {
