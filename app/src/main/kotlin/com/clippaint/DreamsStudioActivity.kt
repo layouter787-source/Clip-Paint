@@ -1157,10 +1157,121 @@ class DreamsStudioActivity : Activity() {
         }
         refresh()
     }
-    private fun cycleColor() {
-        val colors = intArrayOf(Color.BLACK, Color.WHITE, Color.rgb(110, 110, 110), Color.rgb(170, 70, 55), Color.rgb(70, 110, 95))
-        brushColor = colors[(colors.indexOf(brushColor) + 1).mod(colors.size)]
-        if (::drawingCanvas.isInitialized) Native.setColor(brushColor)
+    private fun findSmudgeBrushIndex(): Int {
+        return runCatching {
+            for (group in Native.brushGroups(0)) {
+                for (index in Native.brushesIn(0, group, false)) {
+                    if ((Native.brushFlags(index) and 2) != 0) return index
+                }
+            }
+            -1
+        }.getOrDefault(-1)
+    }
+
+    private fun selectStudioTool(next: StudioTool) {
+        if (next == StudioTool.SMUDGE && smudgeBrushIndex < 0) {
+            smudgeBrushIndex = findSmudgeBrushIndex()
+        }
+        if (next == StudioTool.SMUDGE && smudgeBrushIndex < 0) {
+            toast("Não existe um pincel Smudge carregado.")
+            return
+        }
+
+        if (meshVisible) {
+            meshVisible = false
+            if (::meshOverlay.isInitialized) meshOverlay.meshEditingEnabled = false
+        }
+
+        when (next) {
+            StudioTool.DRAW -> {
+                if (tool == StudioTool.SMUDGE && paintBrushIndex >= 0) {
+                    Native.selectBrush(false, paintBrushIndex)
+                } else {
+                    Native.setTool(0)
+                }
+            }
+            StudioTool.SMUDGE -> {
+                if (tool == StudioTool.DRAW) paintBrushIndex = Native.currentBrush(false)
+                Native.selectBrush(false, smudgeBrushIndex)
+            }
+            StudioTool.ERASE -> Native.setTool(1)
+            StudioTool.SELECT -> Native.setTool(3)
+        }
+        tool = next
+        Native.setColor(brushColor)
+        Native.setBrushValue(next == StudioTool.ERASE, 0, brushSize)
+        refresh()
+    }
+
+    private fun showBrushPicker(target: StudioTool) {
+        val indices = mutableListOf<Int>()
+        for (group in Native.brushGroups(0)) {
+            for (index in Native.brushesIn(0, group, false)) {
+                val flags = Native.brushFlags(index)
+                val include = when (target) {
+                    StudioTool.DRAW -> (flags and 1) == 0 && (flags and 2) == 0
+                    StudioTool.SMUDGE -> (flags and 2) != 0
+                    StudioTool.ERASE -> (flags and 1) != 0
+                    StudioTool.SELECT -> false
+                }
+                if (include) indices.add(index)
+            }
+        }
+        if (indices.isEmpty()) {
+            toast("Não há pincéis disponíveis para esta ferramenta.")
+            return
+        }
+
+        val names = indices.map { Native.brushName(it) }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(when (target) {
+                StudioTool.DRAW -> "Pincéis"
+                StudioTool.SMUDGE -> "Pincéis Smudge"
+                StudioTool.ERASE -> "Borracha"
+                StudioTool.SELECT -> "Ferramenta"
+            })
+            .setItems(names) { _, which ->
+                val selected = indices[which]
+                when (target) {
+                    StudioTool.DRAW -> {
+                        paintBrushIndex = selected
+                        Native.selectBrush(false, selected)
+                    }
+                    StudioTool.SMUDGE -> {
+                        smudgeBrushIndex = selected
+                        Native.selectBrush(false, selected)
+                    }
+                    StudioTool.ERASE -> Native.selectBrush(true, selected)
+                    StudioTool.SELECT -> Native.setTool(3)
+                }
+                tool = target
+                Native.setColor(brushColor)
+                Native.setBrushValue(target == StudioTool.ERASE, 0, brushSize)
+                refresh()
+            }
+            .show()
+    }
+
+    private fun showColorPalette() {
+        val palette = arrayOf(
+            "Preto", "Branco", "Cinza", "Vermelho", "Laranja", "Amarelo",
+            "Verde", "Verde-água", "Azul", "Azul-claro", "Roxo", "Rosa"
+        )
+        val colors = intArrayOf(
+            Color.BLACK, Color.WHITE, Color.rgb(125, 125, 125), Color.rgb(220, 55, 65),
+            Color.rgb(240, 125, 45), Color.rgb(245, 205, 65), Color.rgb(55, 160, 95),
+            Color.rgb(50, 175, 165), Color.rgb(45, 90, 210), Color.rgb(80, 175, 235),
+            Color.rgb(145, 85, 205), Color.rgb(230, 105, 160)
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Cor ativa — arrasta o círculo para preencher")
+            .setItems(palette) { _, which ->
+                brushColor = colors[which]
+                Native.setColor(brushColor)
+                colorChip.setTextColor(brushColor)
+                refresh()
+            }
+            .show()
     }
 
     private fun indexNativeFrameFiles() {
