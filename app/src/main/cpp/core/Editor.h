@@ -84,6 +84,7 @@ public:
 
     // --- ferramentas ---
     void setTool(ToolId t);
+    bool colorDrop(Vec2 screen);
     bool canDraw(std::string* why) const;
 
     // --- entrada no canvas (coordenadas de tela) ---
